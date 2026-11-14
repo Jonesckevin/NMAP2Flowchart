@@ -1,8 +1,8 @@
 {
-  "name": "nmap2flowchart",
-  "displayName": "NMAP2Flowchart",
+  "name": "nmap2flowcharts",
+  "displayName": "NMAP2Flowcharts",
   "description": "Write NMAP2Flowchart network diagrams as code, or import an nmap XML scan: syntax highlighting and a live, light-or-dark flowchart preview beside the editor.",
-  "version": "0.2.0",
+  "version": "0.2.2",
   "publisher": "jonesckevin",
   "license": "MIT",
   "engines": {
