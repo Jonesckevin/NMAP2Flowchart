@@ -34,6 +34,30 @@ test('the worker pipeline returns everything the app needs to commit', () => {
   }
 });
 
+test('the origin card shows the scan, not the path nmap was run from', () => {
+  const originOf = (args) => {
+    const scan = parseNmapXml(
+      `<nmaprun args="${args}"><host><status state="up"/><address addr="10.1.2.51" addrtype="ipv4"/></host></nmaprun>`,
+      'scan.xml',
+    );
+    return createDocFromScan(scan).nodes.find((node) => node.kind === 'origin').address;
+  };
+
+  // nmap writes the full path of its own binary. It is worthless on the card and it
+  // ate the whole 120-character budget, so the flags that describe the scan were cut.
+  assert.equal(
+    originOf('&quot;C:\\Program Files (x86)\\Nmap\\nmap.exe&quot; -sV -Pn -oX scan.xml 10.1.2.0/24'),
+    'nmap -sV -Pn -oX scan.xml 10.1.2.0/24',
+  );
+  assert.equal(
+    originOf('C:\\Program Files (x86)\\Nmap\\nmap.exe -sS -oX scan.xml 10.1.2.0/24'),
+    'nmap -sS -oX scan.xml 10.1.2.0/24',
+    'the unquoted Windows form too',
+  );
+  assert.equal(originOf('nmap -sn 10.9.0.0/24'), 'nmap -sn 10.9.0.0/24', 'a plain command is left alone');
+  assert.equal(originOf('&quot;nmap&quot; -sV'), 'nmap -sV', 'and a quoted name needs no path');
+});
+
 test('a scan that found nothing is explained, not drawn', () => {
   const doc = sampleDoc();
   const empty = `<?xml version="1.0"?>
@@ -103,9 +127,11 @@ test('effect counts come from one layout pass and stay consistent', () => {
   const scan = parseNmapXml(discoveryXml, 'ping.xml');
 
   const effects = scanEffects(doc, scan);
-  assert.deepEqual(effects.replace, { nodes: 4, matched: 0, added: 4, stale: 0 });
-  // The existing origin matches the new one, so merge adds the rest.
-  assert.deepEqual(effects.merge, { nodes: 4, matched: 1, added: 3, stale: 12 });
+  assert.deepEqual(effects.replace, { nodes: 4, matched: 0, added: 4, stale: 0, updated: 0, closedPorts: 0 });
+  // The existing origin matches the new one, so merge adds the rest. The twelve
+  // probed hosts are kept as stale – a host that disappeared is counted once, not
+  // as twelve closed ports.
+  assert.deepEqual(effects.merge, { nodes: 4, matched: 1, added: 3, stale: 12, updated: 0, closedPorts: 0 });
   assert.deepEqual(effects.layer, effects.replace);
   assert.deepEqual(scanEffects(null, scan).merge, effects.replace);
 });
@@ -130,4 +156,151 @@ test('a thousand-host scan still imports inside the budget', () => {
   assert.equal(result.ok, true);
   assert.ok(result.doc.nodes.length > 1000, 'every host becomes a card');
   assert.ok(elapsed < 8000, `a 1000-host import took ${elapsed} ms`);
+});
+
+const scanXml = (args, start, ports, address = '10.5.0.1') => `<?xml version="1.0"?>
+<nmaprun scanner="nmap" args="${args}" start="${start}" version="7.95">
+  <host>
+    <status state="up"/>
+    <address addr="${address}" addrtype="ipv4"/>
+    <hostnames><hostname name="files.lab" type="PTR"/></hostnames>
+    <ports>
+      ${ports
+        .map(
+          (port) =>
+            `<port protocol="tcp" portid="${port.port}"><state state="${port.state ?? 'open'}"/><service name="svc${port.port}"/></port>`,
+        )
+        .join('\n      ')}
+    </ports>
+  </host>
+</nmaprun>`;
+
+const hostOf = (document, ip) => document.nodes.find((node) => node.host?.ip === ip);
+
+test('a rescan keeps port history instead of replacing the list', () => {
+  const args = 'nmap -sV -oX scan.xml 10.5.0.0/24';
+  const first = runImport({
+    text: scanXml(args, '1761998400', [{ port: 22 }, { port: 80 }]),
+    fileName: 'january.xml',
+    mode: 'replace',
+    doc: null,
+  });
+  assert.equal(first.ok, true);
+  const january = first.doc;
+  const seen = hostOf(january, '10.5.0.1').host;
+  assert.equal(seen.ports.find((port) => port.port === 22).state, 'open');
+  assert.equal(seen.ports.find((port) => port.port === 22).firstSeen, '2025-11-01T12:00:00.000Z');
+  assert.equal(seen.seenAt, '2025-11-01T12:00:00.000Z');
+  assert.equal(seen.scanFile, 'january.xml');
+
+  // February: 22 is still open, 80 now filtered, 443 is new.
+  const second = runImport({
+    text: scanXml(args, '1764590400', [{ port: 22 }, { port: 80, state: 'filtered' }, { port: 443 }]),
+    fileName: 'february.xml',
+    mode: 'merge',
+    doc: january,
+  });
+  assert.equal(second.ok, true);
+  assert.equal(second.added, 0, 'the same host is refreshed, not duplicated');
+  assert.equal(second.effects.merge.closedPorts, 1, '80 was open and is not any more');
+
+  const merged = hostOf(second.doc, '10.5.0.1').host;
+  const port = (number) => merged.ports.find((entry) => entry.port === number);
+  assert.equal(merged.ports.length, 3, 'no port is forgotten');
+  assert.equal(port(22).state, 'open');
+  assert.equal(port(22).firstSeen, '2025-11-01T12:00:00.000Z', 'first seen keeps the first scan');
+  assert.equal(port(22).lastSeen, '2025-12-01T12:00:00.000Z', 'last seen moves with the newest scan');
+  assert.equal(port(80).state, 'filtered');
+  assert.equal(port(80).previousState, 'open', 'the card can say it used to be open');
+  assert.equal(port(443).firstSeen, '2025-12-01T12:00:00.000Z');
+  assert.equal(merged.seenAt, '2025-12-01T12:00:00.000Z');
+  assert.equal(merged.scanFile, 'february.xml');
+
+  // March omits 22 entirely: silence is not proof the service is gone.
+  const third = runImport({
+    text: scanXml(args, '1766990400', [{ port: 443 }]),
+    fileName: 'march.xml',
+    mode: 'merge',
+    doc: second.doc,
+  });
+  const afterQuietScan = hostOf(third.doc, '10.5.0.1').host;
+  const silent = afterQuietScan.ports.find((entry) => entry.port === 22);
+  assert.equal(silent.state, 'open', 'a port the scan did not mention keeps its state');
+  assert.equal(silent.lastSeen, '2025-12-01T12:00:00.000Z', 'and its last-seen time');
+});
+
+test('a merge never overwrites what the user drew', () => {
+  const args = 'nmap -sV -oX scan.xml 10.5.0.0/24';
+  const january = runImport({
+    text: scanXml(args, '1761998400', [{ port: 22 }]),
+    fileName: 'january.xml',
+    mode: 'replace',
+    doc: null,
+  }).doc;
+  const original = hostOf(january, '10.5.0.1');
+  const edited = {
+    ...january,
+    nodes: january.nodes.map((node) =>
+      node.id === original.id
+        ? {
+            ...node,
+            position: { x: 1234, y: 567 },
+            label: 'File server (Dana)',
+            subtitle: 'rack 4',
+            notes: 'do not reboot',
+            accent: '#123456',
+            z: 7,
+            icon: 'printer',
+            size: { w: 240, h: 120 },
+            manualSize: true,
+            collapsed: true,
+          }
+        : node,
+    ),
+  };
+
+  const merged = hostOf(
+    runImport({
+      text: scanXml(args, '1764590400', [{ port: 22 }, { port: 445 }]),
+      fileName: 'february.xml',
+      mode: 'merge',
+      doc: edited,
+    }).doc,
+    '10.5.0.1',
+  );
+
+  assert.deepEqual(merged.position, { x: 1234, y: 567 });
+  assert.equal(merged.label, 'File server (Dana)');
+  assert.equal(merged.subtitle, 'rack 4');
+  assert.equal(merged.notes, 'do not reboot');
+  assert.equal(merged.accent, '#123456');
+  assert.equal(merged.z, 7);
+  assert.equal(merged.icon, 'printer', 'a hand-picked icon is not replaced by the detector');
+  assert.deepEqual(merged.size, { w: 240, h: 120 });
+  assert.equal(merged.manualSize, true);
+  assert.equal(merged.collapsed, true);
+  assert.equal(merged.host.ports.length, 2, 'the ports still merge');
+});
+
+test('a merge keeps the routes the user styled and previews a scope mismatch', () => {
+  const doc = sampleDoc();
+  const route = doc.edges.find((edge) => edge.kind === 'route');
+  const styled = {
+    ...doc,
+    edges: doc.edges.map((edge) => (edge.id === route.id ? { ...edge, label: 'core uplink', line: 'solid' } : edge)),
+  };
+
+  const result = runImport({
+    text: scanXml('nmap -sV -oX scan.xml 10.6.0.0/24', '1764590400', [{ port: 22 }], '10.6.0.9'),
+    fileName: 'other-range.xml',
+    mode: 'merge',
+    doc: styled,
+  });
+
+  assert.equal(result.ok, true);
+  const kept = result.doc.edges.find((edge) => edge.id === route.id);
+  assert.equal(kept?.label, 'core uplink');
+  assert.equal(kept?.line, 'solid');
+  assert.ok(result.warnings.some((warning) => /10\.6\.0\.0\/24/.test(warning)), 'the preview names the new range');
+  assert.ok(result.warnings.some((warning) => /10\.0\.0\.0\/24/.test(warning)), 'and the one the diagram came from');
 });

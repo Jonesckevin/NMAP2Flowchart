@@ -1,15 +1,16 @@
 import * as vscode from 'vscode';
 
+import { designExport } from './design';
 import type { SvgTheme } from './core/app/export/svg';
 import { previewHtml } from './preview';
 import { renderCode, type RenderPicture } from './render';
 import { MAX_SCAN_BYTES, scanToCode } from './scan';
 
 /**
- * The extension host side: one preview panel that follows a `.n2f` document, the
- * scan import that creates one, and an SVG export. Everything that turns text into
- * a picture lives in `render.ts` and `scan.ts`, which have no `vscode` import and
- * are covered by the tests.
+ * The extension host side: one preview panel that follows a `.n2f` document, the scan
+ * import that creates one, and the three exports (SVG, PNG, design file). Everything
+ * that turns text into a picture lives in `render.ts`, `design.ts` and `scan.ts`,
+ * which have no `vscode` import and are covered by the tests.
  */
 
 const VIEW_TYPE = 'n2f.preview';
@@ -38,7 +39,13 @@ export function activate(context: vscode.ExtensionContext): void {
       openPreview(editor.document);
     }),
 
-    vscode.commands.registerCommand('n2f.exportSvg', () => void exportSvg()),
+    vscode.commands.registerCommand('n2f.export', () => exportDiagram()),
+
+    vscode.commands.registerCommand('n2f.exportSvg', () => exportSvg()),
+
+    vscode.commands.registerCommand('n2f.exportPng', () => exportPng()),
+
+    vscode.commands.registerCommand('n2f.exportJson', () => exportDesign()),
 
     vscode.commands.registerCommand('n2f.importNmap', (uri?: unknown) => importScan(uri)),
 
@@ -155,12 +162,17 @@ function openPreview(document: vscode.TextDocument): void {
     VIEW_TYPE,
     'Flowchart Preview',
     { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
-    { enableScripts: false, retainContextWhenHidden: true, localResourceRoots: [] },
+    { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] },
   );
+  // The page's one script exists for PNG export (a canvas is the only rasteriser we
+  // have) and for saying it is ready to be asked.
+  panel.webview.onDidReceiveMessage(onPageMessage);
   panel.onDidDispose(() => {
     panel = undefined;
     watching = undefined;
     lastGood = undefined;
+    pageReady = false;
+    failPngRequest(new Error('the preview was closed'));
     if (timer) clearTimeout(timer);
   });
   render();
@@ -189,6 +201,10 @@ function render(): void {
     stale = lastGoodFor(theme);
   }
 
+  // A new document means a new script: it has not run yet, and a rasterise request
+  // already in flight will never be answered.
+  pageReady = false;
+  failPngRequest(new Error('the diagram changed while the picture was being exported'));
   panel.webview.html = previewHtml(result, {
     cspSource: panel.webview.cspSource,
     fileName: fileNameOf(watching.uri),
@@ -196,6 +212,67 @@ function render(): void {
     ...(stale ? { lastGood: stale } : {}),
   });
   panel.title = `Flowchart · ${fileNameOf(watching.uri)}`;
+}
+
+type PngReply =
+  | { ok: true; dataUrl: string; width: number; height: number; scale: number }
+  | { ok: false; error: string };
+
+type PngRequest = {
+  scale: number;
+  resolve: (reply: PngReply) => void;
+  reject: (error: Error) => void;
+  timer: NodeJS.Timeout;
+};
+
+let pageReady = false;
+let pngRequest: PngRequest | null = null;
+
+/** The page says when it can be asked, and answers with a PNG data URL. */
+function onPageMessage(message: unknown): void {
+  const type = (message as { type?: string } | undefined)?.type;
+  if (type === 'ready') {
+    pageReady = true;
+    sendPngRequest();
+    return;
+  }
+  if (type !== 'png' || !pngRequest) return;
+  const reply = message as PngReply;
+  const pending = pngRequest;
+  pngRequest = null;
+  clearTimeout(pending.timer);
+  pending.resolve(reply);
+}
+
+/** Only one rasterise runs at a time, and only once the page has said it is ready. */
+function sendPngRequest(): void {
+  if (!panel || !pageReady || !pngRequest) return;
+  void panel.webview.postMessage({ type: 'png', scale: pngRequest.scale });
+}
+
+function failPngRequest(error: Error): void {
+  if (!pngRequest) return;
+  const pending = pngRequest;
+  pngRequest = null;
+  clearTimeout(pending.timer);
+  pending.reject(error);
+}
+
+function requestPng(scale: number): Promise<PngReply> {
+  return new Promise<PngReply>((resolve, reject) => {
+    if (!panel) {
+      reject(new Error('the preview is not open'));
+      return;
+    }
+    failPngRequest(new Error('a newer export replaced this one'));
+    pngRequest = {
+      scale,
+      resolve,
+      reject,
+      timer: setTimeout(() => failPngRequest(new Error('the preview did not answer')), 20000),
+    };
+    sendPngRequest();
+  });
 }
 
 /** The dimmed picture under a syntax error, in the palette that is on screen now. */
@@ -271,12 +348,61 @@ async function importScan(target?: unknown): Promise<void> {
   openPreview(document);
 }
 
-async function exportSvg(): Promise<void> {
+type ExportFormat = 'svg' | 'png' | 'json';
+
+/** 3× is sharp enough for a slide and still inside the canvas on a big diagram. */
+const PNG_SCALE = 3;
+
+const FORMATS: (vscode.QuickPickItem & { format: ExportFormat })[] = [
+  {
+    label: 'SVG',
+    description: 'vector, light palette – wikis, tickets, print',
+    format: 'svg',
+  },
+  {
+    label: 'PNG',
+    description: `${PNG_SCALE}× raster in the preview's palette`,
+    format: 'png',
+  },
+  {
+    label: 'Design file (JSON)',
+    description: 'opens in NMAP2Flowchart, the layer the code describes',
+    format: 'json',
+  },
+];
+
+async function exportDiagram(): Promise<void> {
   const editor = activeN2fEditor();
   if (!editor) {
     void vscode.window.showInformationMessage('Open a .n2f diagram to export it.');
     return;
   }
+  const picked = await vscode.window.showQuickPick(FORMATS, {
+    placeHolder: 'Export the diagram as…',
+    title: fileNameOf(editor.document.uri),
+  });
+  if (!picked) return;
+  if (picked.format === 'svg') await exportSvg();
+  else if (picked.format === 'png') await exportPng();
+  else await exportDesign();
+}
+
+/** A `file:` sibling of the diagram with a new extension; an untitled one has none. */
+function suggestedTarget(uri: vscode.Uri, extension: string): vscode.Uri | undefined {
+  if (uri.scheme !== 'file') return undefined;
+  return uri.with({ path: uri.path.replace(/\.[^/.]+$/, '') + extension });
+}
+
+/** The editor, or a message saying which one to open. */
+function diagramEditor(): vscode.TextEditor | undefined {
+  const editor = activeN2fEditor();
+  if (!editor) void vscode.window.showInformationMessage('Open a .n2f diagram to export it.');
+  return editor;
+}
+
+async function exportSvg(): Promise<void> {
+  const editor = diagramEditor();
+  if (!editor) return;
 
   const result = renderCode(editor.document.getText());
   if (!result.ok) {
@@ -288,22 +414,105 @@ async function exportSvg(): Promise<void> {
     return;
   }
 
-  const base = fileNameOf(editor.document.uri).replace(/\.[^.]+$/, '');
-  // An imported diagram has no file yet: a `defaultUri` derived from `untitled:`
-  // would name a folder that does not exist, so let the dialog decide.
-  const suggested =
-    editor.document.uri.scheme === 'file'
-      ? editor.document.uri.with({ path: editor.document.uri.path.replace(/\.[^/.]+$/, '.svg') })
-      : undefined;
   const target = await vscode.window.showSaveDialog({
     saveLabel: 'Export SVG',
     filters: { 'Scalable Vector Graphics': ['svg'] },
-    ...(suggested ? { defaultUri: suggested } : {}),
+    ...(suggestedTarget(editor.document.uri, '.svg')
+      ? { defaultUri: suggestedTarget(editor.document.uri, '.svg')! }
+      : {}),
   });
   if (!target) return;
 
   await vscode.workspace.fs.writeFile(target, Buffer.from(result.svg, 'utf8'));
+  await reportExported(target, fileNameOf(editor.document.uri));
+}
+
+/**
+ * PNG comes from the preview page: the only canvas available to us lives in a webview,
+ * so the picture is rasterised where it is already drawn and sent back as a data URL.
+ */
+async function exportPng(): Promise<void> {
+  const editor = diagramEditor();
+  if (!editor) return;
+
+  const picture = renderCode(editor.document.getText());
+  if (!picture.ok) {
+    void vscode.window.showErrorMessage(`Nothing exported: line ${picture.line} – ${picture.error}`);
+    return;
+  }
+  if (picture.empty) {
+    void vscode.window.showInformationMessage('Nothing to export yet – the diagram is empty.');
+    return;
+  }
+
+  const target = await vscode.window.showSaveDialog({
+    saveLabel: 'Export PNG',
+    filters: { 'PNG image': ['png'] },
+    ...(suggestedTarget(editor.document.uri, '.png')
+      ? { defaultUri: suggestedTarget(editor.document.uri, '.png')! }
+      : {}),
+  });
+  if (!target) return;
+
+  // The page has to be showing this document before it can rasterise it.
+  if (!panel || !watching || watching.uri.toString() !== editor.document.uri.toString()) {
+    openPreview(editor.document);
+  }
+
+  let reply: PngReply;
+  try {
+    reply = await requestPng(PNG_SCALE);
+  } catch (error) {
+    void vscode.window.showErrorMessage(`Nothing exported: ${(error as Error).message}.`);
+    return;
+  }
+  if (!reply.ok) {
+    void vscode.window.showErrorMessage(`Nothing exported: ${reply.error}.`);
+    return;
+  }
+
+  const base64 = reply.dataUrl.slice(reply.dataUrl.indexOf(',') + 1);
+  await vscode.workspace.fs.writeFile(target, Buffer.from(base64, 'base64'));
+  const scale = `${Math.round(reply.scale * 100) / 100}×`;
+  await reportExported(target, fileNameOf(editor.document.uri), `${reply.width} × ${reply.height} px at ${scale}`);
+}
+
+/** The web app's design file: one layer, ready to upload into NMAP2Flowchart. */
+async function exportDesign(): Promise<void> {
+  const editor = diagramEditor();
+  if (!editor) return;
+
+  const result = designExport(editor.document.getText(), fileNameOf(editor.document.uri));
+  if (!result.ok) {
+    void vscode.window.showErrorMessage(
+      result.line > 0 ? `Nothing exported: line ${result.line} – ${result.error}` : `Nothing exported: ${result.error}`,
+    );
+    return;
+  }
+
+  const target = await vscode.window.showSaveDialog({
+    saveLabel: 'Export design file',
+    filters: { 'NMAP2Flowchart design': ['json'] },
+    ...(suggestedTarget(editor.document.uri, '.nmap2flowchart.json')
+      ? { defaultUri: suggestedTarget(editor.document.uri, '.nmap2flowchart.json')! }
+      : {}),
+  });
+  if (!target) return;
+
+  await vscode.workspace.fs.writeFile(target, Buffer.from(result.json, 'utf8'));
+  await reportExported(
+    target,
+    fileNameOf(editor.document.uri),
+    `layer “${result.layerName}” · ${result.nodes} nodes · ${result.edges} connections`,
+  );
+}
+
+async function reportExported(target: vscode.Uri, source: string, detail?: string): Promise<void> {
+  const base = fileNameOf(target);
   const open = 'Open';
-  const choice = await vscode.window.showInformationMessage(`Exported ${base}.svg`, open);
+  const choice = await vscode.window.showInformationMessage(
+    `Exported ${base} from ${source}${detail ? ` – ${detail}` : ''}`,
+    open,
+  );
   if (choice === open) await vscode.env.openExternal(target);
 }

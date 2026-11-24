@@ -180,3 +180,45 @@ test('risk summaries are built from cards, not hosts', () => {
   // Non-hex values pass through, which is what tiers with named colours rely on.
   assert.equal(hexToRgba('var(--accent)', 0.5), 'var(--accent)');
 });
+
+test('the compiled port index answers exactly like the range scan', () => {
+  // Priority order, overlapping ranges and a disabled tier are what make a
+  // hand-written lookup table wrong; every port is checked against the old rule.
+  const overlapping = {
+    version: 1,
+    levels: [
+      { id: 'top', label: 'Top', color: '#111111', ports: '1-100, 443', enabled: true },
+      { id: 'mid', label: 'Mid', color: '#222222', ports: '50-2000', enabled: true },
+      { id: 'off', label: 'Off', color: '#333333', ports: '1-65535', enabled: false },
+    ],
+  };
+  const expected = (port) => {
+    for (const level of overlapping.levels) {
+      if (!level.enabled) continue;
+      if (portInRanges(port, parsePortSpec(level.ports).ranges)) return level;
+    }
+    return null;
+  };
+
+  for (let port = 0; port <= 65536; port += 1) {
+    const got = levelForPort(port, overlapping);
+    assert.equal(got?.id ?? null, expected(port)?.id ?? null, `port ${port}`);
+  }
+  assert.equal(levelForPort(65536, overlapping), null, 'out-of-range ports are not risk');
+  assert.equal(levelForPort(0, overlapping), null);
+  assert.equal(levelForPort(Number.NaN, overlapping), null);
+});
+
+test('risk scoring stays linear over a large scan', () => {
+  // 2,000 hosts with 30 ports each; the old range scan ran levels × ranges × ports.
+  const hosts = Array.from({ length: 2000 }, (_, index) =>
+    nmapHost(Array.from({ length: 30 }, (_, offset) => 1 + ((index + offset) % 9000))),
+  );
+  const started = Date.now();
+  const stats = riskStats(hosts, policy);
+  const elapsed = Date.now() - started;
+
+  assert.ok(stats.hosts > 0, 'some hosts carry a flagged port');
+  assert.ok(stats.ports > 0);
+  assert.ok(elapsed < 500, `scoring 60,000 ports took ${elapsed} ms`);
+});

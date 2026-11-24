@@ -23,9 +23,10 @@ const FOLDERS = ['code', 'doc', 'export', 'graph', 'icons', 'model', 'nmap'];
 
 /**
  * `nmap` also holds the worker pipeline (`import.worker.ts`, `importScan.ts`), which
- * is a browser concern; the extension only needs the parser.
+ * is a browser concern; the extension only needs the parser, the repairs it runs and
+ * the rule that folds repeated host records into one.
  */
-const ONLY = { nmap: ['parseNmapXml.ts'] };
+const ONLY = { nmap: ['parseNmapXml.ts', 'xmlRepair.ts', 'mergeScanHosts.ts', 'targets.ts', 'scanFormat.ts'] };
 
 async function listFiles(root, dir = '') {
   const out = [];

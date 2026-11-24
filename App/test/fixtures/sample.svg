@@ -11,7 +11,6 @@
 <text x="802" y="191" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="12" font-weight="600" fill="#334155">10.10.20.0/24</text>
 <text x="905.6" y="191" font-family="'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" fill="#6b7a8f">3 nodes</text>
 <path d="M 268 34 H 132 Q 146 34 146 48 V 266 Q 146 280 160 280 H 24" fill="none" stroke="#8ba1b8" stroke-width="1.4" stroke-dasharray="9 5"/>
-<path d="M 240 280 H 430 Q 444 280 444 266 V 41 Q 444 27 458 27 H 648" fill="none" stroke="#8ba1b8" stroke-width="1.4" stroke-dasharray="9 5"/>
 <path d="M 240 280 H 248 Q 248 280 248 280 V 280 Q 248 280 248 280 H 256" fill="none" stroke="#8ba1b8" stroke-width="1.4" stroke-dasharray="9 5"/>
 <path d="M 240 280 H 364 Q 364 280 364 280 V 280 Q 364 280 364 280 H 488" fill="none" stroke="#8ba1b8" stroke-width="1.4" stroke-dasharray="9 5"/>
 <path d="M 240 280 H 118 Q 132 280 132 294 V 376 Q 132 390 146 390 H 24" fill="none" stroke="#8ba1b8" stroke-width="1.4" stroke-dasharray="9 5"/>
@@ -20,6 +19,7 @@
 <path d="M 240 280 H 118 Q 132 280 132 294 V 486 Q 132 500 146 500 H 24" fill="none" stroke="#8ba1b8" stroke-width="1.4" stroke-dasharray="9 5"/>
 <path d="M 240 280 H 240 Q 248 280 248 288 V 492 Q 248 500 256 500 H 256" fill="none" stroke="#8ba1b8" stroke-width="1.4" stroke-dasharray="9 5"/>
 <path d="M 240 280 H 350 Q 364 280 364 294 V 486 Q 364 500 378 500 H 488" fill="none" stroke="#8ba1b8" stroke-width="1.4" stroke-dasharray="9 5"/>
+<path d="M 240 280 H 430 Q 444 280 444 266 V 41 Q 444 27 458 27 H 648" fill="none" stroke="#8ba1b8" stroke-width="1.4" stroke-dasharray="9 5"/>
 <path d="M 804 27 H 788 Q 796 27 796 35 V 272 Q 796 280 804 280 H 788" fill="none" stroke="#8ba1b8" stroke-width="1.4" stroke-dasharray="9 5"/>
 <path d="M 804 27 H 898 Q 912 27 912 41 V 266 Q 912 280 926 280 H 1020" fill="none" stroke="#8ba1b8" stroke-width="1.4" stroke-dasharray="9 5"/>
 <path d="M 804 27 H 788 Q 796 27 796 35 V 382 Q 796 390 804 390 H 788" fill="none" stroke="#8ba1b8" stroke-width="1.4" stroke-dasharray="9 5"/>
@@ -37,6 +37,7 @@
 <text x="63" y="255" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="11.5" font-weight="600" fill="#111827">10.0.0.1</text>
 <text x="63" y="266" font-family="'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9" fill="#5a6a7d">gw.lab.internal</text>
 <circle cx="225" cy="247" r="3.4" fill="#f08c2e"/>
+<text x="214.6" y="266" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8" fill="#5a6a7d">DNS</text>
 <text x="35" y="283" font-family="'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" fill="#6b7a8f">4 open · Linux 5.4</text>
 <rect x="35" y="302" width="42.6" height="17" fill="rgba(240, 140, 46, 0.16)" stroke="rgba(240, 140, 46, 0.45)" stroke-width="1" rx="5"/>
 <text x="41" y="314" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#f08c2e">22 ssh</text>
@@ -77,6 +78,7 @@
 <text x="295" y="365" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="11.5" font-weight="600" fill="#111827">10.0.0.20</text>
 <text x="295" y="376" font-family="'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9" fill="#5a6a7d">db-01.lab.internal</text>
 <circle cx="457" cy="357" r="3.4" fill="#e5484d"/>
+<text x="451.4" y="376" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8" fill="#5a6a7d">DB</text>
 <text x="267" y="393" font-family="'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" fill="#6b7a8f">2 open · Linux 4.15</text>
 <rect x="267" y="412" width="42.6" height="17" fill="rgba(240, 140, 46, 0.16)" stroke="rgba(240, 140, 46, 0.45)" stroke-width="1" rx="5"/>
 <text x="273" y="424" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#f08c2e">22 ssh</text>
@@ -87,6 +89,7 @@
 <text x="527" y="365" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="11.5" font-weight="600" fill="#111827">10.0.0.21</text>
 <text x="527" y="376" font-family="'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9" fill="#5a6a7d">cache-01.lab.internal</text>
 <circle cx="689" cy="357" r="3.4" fill="#e5484d"/>
+<text x="683.4" y="376" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8" fill="#5a6a7d">DB</text>
 <text x="499" y="393" font-family="'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" fill="#6b7a8f">2 open</text>
 <rect x="499" y="412" width="42.6" height="17" fill="rgba(240, 140, 46, 0.16)" stroke="rgba(240, 140, 46, 0.45)" stroke-width="1" rx="5"/>
 <text x="505" y="424" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#f08c2e">22 ssh</text>
@@ -137,6 +140,7 @@
 <text x="1059" y="255" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="11.5" font-weight="600" fill="#111827">10.10.20.14</text>
 <text x="1059" y="266" font-family="'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9" fill="#5a6a7d">vpn-01.lab.internal</text>
 <circle cx="1221" cy="247" r="3.4" fill="#e3c53d"/>
+<text x="1210.6" y="266" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8" fill="#5a6a7d">VPN</text>
 <text x="1031" y="283" font-family="'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" fill="#6b7a8f">2 open</text>
 <rect x="1031" y="302" width="73.2" height="17" fill="rgba(227, 197, 61, 0.16)" stroke="rgba(227, 197, 61, 0.45)" stroke-width="1" rx="5"/>
 <text x="1037" y="314" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#e3c53d">443 ssl/http</text>

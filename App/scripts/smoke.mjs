@@ -145,6 +145,10 @@ async function main() {
 
   const countNodes = () => page.locator('.react-flow__node').count();
 
+  // The accent button prints “Import / Export” on wide screens and “File” on a
+  // phone, so target the class instead of the label.
+  const openFileHub = () => page.locator('.file-action').click();
+
   console.log(`smoke: ${DIST} at ${origin}`);
 
   await page.goto(origin);
@@ -158,6 +162,34 @@ async function main() {
     await page.waitForTimeout(1200);
     const nodes = await countNodes();
     assert(nodes > 5, `expected a populated canvas, saw ${nodes} nodes`);
+  });
+
+  await step('the save chip pins its panel open', async () => {
+    const chip = page.locator('.save-status__chip');
+    if ((await chip.count()) === 0) return; // account/shared mode shows another chip
+    await chip.click();
+    await page.waitForTimeout(250);
+    const panel = page.locator('.save-status__panel');
+    assert(await panel.isVisible(), 'clicking the save chip opens its panel');
+
+    // The panel floats 8px below the chip; walking that gap used to close it, so
+    // the values and the download button inside could never be reached.
+    const box = await panel.boundingBox();
+    await page.mouse.move(box.x + 30, box.y + 16, { steps: 8 });
+    await page.waitForTimeout(400);
+    assert(await panel.isVisible(), 'the panel stays open while the pointer crosses to it');
+    await page.mouse.click(box.x + 30, box.y + 16);
+    await page.waitForTimeout(300);
+    assert(await panel.isVisible(), 'a click inside the panel keeps it open');
+
+    // Pinned: the pointer leaving does not close it either.
+    await page.mouse.move(900, 600, { steps: 6 });
+    await page.waitForTimeout(400);
+    assert(await panel.isVisible(), 'a pinned panel survives the pointer leaving');
+
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(250);
+    assert((await page.locator('.save-status__panel').count()) === 0, 'Escape closes the panel');
   });
 
   await step('the code panel rebuilds a layer from text', async () => {
@@ -285,18 +317,23 @@ async function main() {
     assert(after > before, `the merge added cards (${before} → ${after})`);
   });
 
-  await step('Import / Export offers the six file choices', async () => {
+  await step('Import / Export offers every file choice', async () => {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(200);
-    await clickButton('Import / Export');
+    await openFileHub();
     await page.waitForTimeout(400);
     const labels = await page.evaluate(() =>
       Array.from(document.querySelectorAll('.file-hub .file-format__body strong')).map((node) => node.textContent),
     );
-    assert(labels.length === 6, `expected 6 export rows, saw ${labels.length}`);
+    assert(labels.length === 8, `expected 8 export rows, saw ${labels.length}`);
     assert(
       labels.some((label) => label.includes('draw.io')) && labels.some((label) => label.includes('Mermaid')),
       'the diagram formats are offered',
+    );
+    assert(
+      labels.some((label) => label.includes('Inventory · Markdown')) &&
+        labels.some((label) => label.includes('Inventory · CSV')),
+      'the host inventory is offered',
     );
     await page.keyboard.press('Escape');
     await page.waitForTimeout(300);
@@ -357,7 +394,28 @@ async function main() {
       return input.right <= count.left && count.right <= clear.left && clear.right <= pill.right + 1;
     });
     assert(laidOut === true, 'the count and the clear button sit beside the text inside the field');
+
+    // The .* toggle turns every value into a case-insensitive regular expression.
+    const regexToggle = page.getByRole('button', { name: 'Regular expression filter' });
+    await regexToggle.click();
+    await page.waitForTimeout(200);
+    assert((await regexToggle.getAttribute('aria-pressed')) === 'true', 'the toggle reports it is on');
+    await field.fill(String.raw`ip:^10\.\d+\.0\.5$`);
+    await page.waitForTimeout(400);
+    const regexCount = (await page.locator('.search__count').textContent())?.trim() ?? '';
+    assert(/^\d+\/\d+$/.test(regexCount), `a pattern counts matches too, saw “${regexCount}”`);
+
+    // A broken pattern is named instead of thrown, and the last good filter stays on.
+    await field.fill('ip:[');
+    await page.waitForTimeout(400);
+    const broken = (await page.locator('.search__count--error').textContent())?.trim() ?? '';
+    assert(broken === '!', `an invalid pattern is flagged, saw “${broken}”`);
+    assert(
+      (await field.getAttribute('aria-invalid')) === 'true',
+      'the field says why it is unhappy so a screen reader hears it',
+    );
     await field.fill('');
+    await regexToggle.click();
     await page.waitForTimeout(300);
 
     // Below 1000px the field gives way to the full-width search bar.
@@ -376,6 +434,68 @@ async function main() {
     await page.waitForTimeout(300);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.waitForTimeout(500);
+  });
+
+  await step('a phone viewport keeps the canvas usable', async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(700);
+
+    // Nothing may push the layout viewport wider than the screen: phones answer
+    // that by zooming the whole app out.
+    const widths = await page.evaluate(() => ({
+      scroll: document.documentElement.scrollWidth,
+      inner: window.innerWidth,
+    }));
+    assert(
+      widths.scroll <= widths.inner,
+      `the page does not scroll sideways on a phone (${widths.scroll} > ${widths.inner})`,
+    );
+
+    // Import/export has to stay reachable without opening a menu.
+    assert(await page.locator('.file-action').isVisible(), 'the file action stays in the topbar');
+
+    // A panel that was open at desktop width becomes a drawer with a scrim here.
+    // Close it the way a phone user would, then check the canvas is reachable.
+    const scrim = page.locator('.mobile-drawer-backdrop').first();
+    if (await scrim.isVisible()) {
+      await scrim.click({ force: true });
+      await page.waitForTimeout(450);
+    }
+    assert(
+      (await page.locator('.mobile-inspector-backdrop:visible').count()) === 0,
+      'no inspector scrim covers the canvas before a selection exists',
+    );
+
+    // Dismiss the quick-start hint: it sits over the top of the diagram.
+    const dismiss = page.locator('.onboarding__close');
+    if (await dismiss.count()) {
+      await dismiss.click();
+      await page.waitForTimeout(400);
+    }
+
+    const node = page.locator('.react-flow__node').first();
+    const box = await node.boundingBox();
+    assert(box !== null, 'a node can be hit-tested on a phone');
+    await page.mouse.click(box.x + Math.min(40, box.width / 2), box.y + 12);
+    await page.waitForTimeout(600);
+    assert(await page.locator('.inspector').isVisible(), 'tapping a node opens the inspector');
+    assert(
+      (await page.locator('.mobile-inspector-backdrop').isVisible()),
+      'the inspector draws its own scrim so a tap outside closes it',
+    );
+
+    const closeInspector = page.locator('.inspector .icon-button').first();
+    await closeInspector.click({ force: true });
+    await page.waitForTimeout(400);
+    assert((await page.locator('.inspector').count()) === 0, 'closing the inspector clears the overlay');
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForTimeout(600);
+    // Leave the desktop layout as the following steps expect it: panel open.
+    if ((await page.locator('.layer-panel').count()) === 0) {
+      await page.locator('button[aria-label*="layers" i]').first().click();
+      await page.waitForTimeout(400);
+    }
   });
 
   await step('Try to connect builds a map layer that undo removes', async () => {
@@ -521,6 +641,79 @@ async function main() {
     assert(card.includes('10.9.9.9'), 'the card shows the address');
   });
 
+  await step('the design switch draws plain cards', async () => {
+    await page.locator('.react-flow__controls-fitview').click();
+    await page.waitForTimeout(500);
+    await page.locator('button[aria-label="Switch to the basic diagram design"]').click();
+    await page.waitForTimeout(400);
+    const basic = await page.evaluate(() => ({
+      design: document.documentElement.dataset.design,
+      badges: getComputedStyle(document.querySelector('.host-node__badges')).display,
+      icon: getComputedStyle(document.querySelector('.host-node .node-icon')).display,
+    }));
+    assert(basic.design === 'basic', `expected the basic design, saw ${basic.design}`);
+    assert(basic.badges === 'none' && basic.icon === 'none', 'the port chips and the icon are gone');
+
+    await page.locator('button[aria-label="Switch to the detailed design"]').click();
+    await page.waitForTimeout(300);
+    assert(
+      (await page.evaluate(() => document.documentElement.dataset.design)) === 'detailed',
+      'the switch goes both ways',
+    );
+  });
+
+  await step('a note is resized by its corner', async () => {
+    await page.locator('.canvas-dock .dock-btn', { hasText: 'Note' }).first().click({ force: true });
+    await page.waitForTimeout(600);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+
+    const note = page.locator('.react-flow__node-note').first();
+    const before = await note.evaluate((element) => element.style.width);
+    const handle = await note.locator('.react-flow__resize-control.bottom.right').boundingBox();
+    assert(handle, 'a selected note offers a corner handle');
+    const start = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 };
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    for (let move = 1; move <= 8; move += 1) {
+      await page.mouse.move(start.x - (70 * move) / 8, start.y - (50 * move) / 8);
+    }
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    const after = await note.evaluate((element) => element.style.width);
+    assert(after !== before, `the note kept its size (${before} → ${after})`);
+    await page.keyboard.press('Control+z');
+    await page.waitForTimeout(400);
+  });
+
+  await step('two cards group into a section', async () => {
+    const cards = page.locator('.react-flow__node[data-id^="host:"]');
+    const firstCard = await cards.first().boundingBox();
+    await page.mouse.click(firstCard.x + firstCard.width / 2, firstCard.y + 18);
+    await page.waitForTimeout(300);
+    await page.evaluate(() => {
+      const second = document.querySelectorAll('.react-flow__node[data-id^="host:"]')[1];
+      second?.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+    });
+    await page.waitForTimeout(400);
+
+    const sections = await page.locator('.react-flow__node-section').count();
+    await page.keyboard.press('Control+k');
+    await page.waitForTimeout(300);
+    await page.getByRole('textbox', { name: 'Search commands' }).fill('group');
+    await page.waitForTimeout(300);
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(700);
+
+    assert(
+      (await page.locator('.react-flow__node-section').count()) === sections + 1,
+      'the selection is wrapped in its own section',
+    );
+    assert(
+      (await page.locator('.section-node__title', { hasText: 'New section' }).count()) === 1,
+      'the new frame is named and selected',
+    );
+  });
   await step('a draw.io diagram opens as cards and sections', async () => {
     const drawioPath = path.join(workDir, 'smoke.drawio');
     await writeFile(drawioPath, DRAWIO, 'utf8');
@@ -540,7 +733,7 @@ async function main() {
     await page.getByRole('button', { name: 'Cancel' }).click();
     await page.waitForTimeout(400);
 
-    await clickButton('Import / Export');
+    await openFileHub();
     await page.waitForTimeout(400);
     await page.getByRole('tab', { name: 'Import / Open' }).click();
     await page.waitForTimeout(300);

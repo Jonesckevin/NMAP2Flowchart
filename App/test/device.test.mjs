@@ -438,3 +438,123 @@ test('a design file keeps the signature fields so a reopened diagram still knows
   assert.deepEqual(reopened.host.ports[0].cpe, ['cpe:/o:cisco:ios:15.2']);
   assert.equal(classifyHost(reopened.host).kind, 'switch');
 });
+
+test('high-value roles come from evidence, not from one open port', () => {
+  const scan = parseNmapXml(
+    scanXml([
+      {
+        // Kerberos + LDAP + SMB, and a script that names the domain: a DC.
+        ip: '10.0.0.10',
+        names: ['dc01.corp.lab'],
+        ports: [
+          { port: 53, service: 'domain' },
+          { port: 88, service: 'kerberos-sec' },
+          { port: 88, service: 'kerberos' },
+          { port: 389, service: 'ldap' },
+          { port: 445, service: 'microsoft-ds' },
+          { port: 636, service: 'ldaps' },
+        ],
+        scripts: [{ id: 'smb-os-discovery', output: 'OS: Windows Server 2019\nDomain name: corp.lab\nDomain Controller: true' }],
+      },
+      {
+        // SMB alone is a file server at most, never a domain controller.
+        ip: '10.0.0.11',
+        names: ['files.corp.lab'],
+        ports: [
+          { port: 139, service: 'netbios-ssn' },
+          { port: 445, service: 'microsoft-ds' },
+        ],
+        scripts: [{ id: 'smb-os-discovery', output: 'OS: Windows Server 2016\nDomain name: corp.lab' }],
+      },
+      {
+        ip: '10.0.0.12',
+        ports: [
+          { port: 22, service: 'ssh' },
+          { port: 5432, service: 'postgresql' },
+        ],
+      },
+      {
+        ip: '10.0.0.13',
+        ports: [
+          { port: 8006, service: 'http' },
+          { port: 22, service: 'ssh' },
+        ],
+      },
+    ]),
+    'roles.xml',
+  );
+
+  assert.equal(hostByIp(scan, '10.0.0.10').vulns, undefined, 'no findings here');
+
+  const doc = createDocFromScan(scan);
+  const roleOf = (ip) => {
+    const node = doc.nodes.find((entry) => entry.host?.ip === ip);
+    return classifyHost(node.host);
+  };
+
+  const dc = roleOf('10.0.0.10');
+  assert.equal(dc.role, 'domain-controller');
+  assert.match(dc.roleEvidence.detail, /script|Kerberos/i);
+
+  assert.notEqual(roleOf('10.0.0.11').role, 'domain-controller', 'SMB plus a domain name is not a DC');
+  assert.equal(roleOf('10.0.0.12').role, 'database');
+  assert.equal(roleOf('10.0.0.13').role, 'hypervisor-host');
+});
+
+test('vulnerabilities come out of the scripts the scan ran', () => {
+  const scan = parseNmapXml(
+    scanXml([
+      {
+        ip: '10.0.0.30',
+        ports: [{ port: 445, service: 'microsoft-ds' }],
+        scripts: [
+          {
+            id: 'smb-vuln-ms17-010',
+            output: 'State: VULNERABLE\nIDs: CVE:CVE-2017-0143\n  Remote Code Execution.',
+          },
+          {
+            id: 'vulners',
+            output: '  cpe:/a:openbsd:openssh:7.2\n    CVE-2016-8858   8.0   https://vulners.com/cve/CVE-2016-8858\n    CVE-2016-6210   5.3   https://vulners.com/cve/CVE-2016-6210',
+          },
+        ],
+      },
+    ]),
+    'vulns.xml',
+  );
+
+  const vulns = hostByIp(scan, '10.0.0.30').vulns;
+  assert.ok(vulns?.length >= 3);
+  assert.equal(vulns[0].severity, 'high');
+  assert.deepEqual(
+    vulns.map((vuln) => vuln.id),
+    ['CVE-2016-8858', 'CVE-2017-0143', 'CVE-2016-6210'],
+    'worst first, scored before unscored, then by id',
+  );
+  assert.equal(vulns.find((vuln) => vuln.id === 'CVE-2016-8858').severity, 'high');
+  assert.equal(vulns.find((vuln) => vuln.id === 'CVE-2016-6210').severity, 'medium');
+  assert.equal(vulns.find((vuln) => vuln.id === 'CVE-2017-0143').script, 'smb-vuln-ms17-010');
+});
+
+test('a design file keeps findings and the exporters show them', () => {
+  const scan = parseNmapXml(
+    scanXml([
+      {
+        ip: '10.0.0.40',
+        ports: [{ port: 445, service: 'microsoft-ds' }],
+        scripts: [{ id: 'vulners', output: 'CVE-2019-0708   9.8   https://vulners.com/cve/CVE-2019-0708' }],
+      },
+    ]),
+    'bad.xml',
+  );
+  const doc = createDocFromScan(scan);
+
+  const file = buildDesignFile(doc, { policy: defaultRiskPolicy(), scope: 'default' });
+  const read = readDesignFile(JSON.stringify(file));
+  assert.equal(read.ok, true);
+  assert.equal(read.doc.nodes.find((node) => node.host?.ip === '10.0.0.40').host.vulns[0].id, 'CVE-2019-0708');
+
+  const svg = toSvg(doc, defaultRiskPolicy()).svg;
+  assert.match(svg, /CVE 1/);
+  assert.match(toMermaid(doc, defaultRiskPolicy()), /⚠ 1/);
+  assert.match(toDrawio(doc, defaultRiskPolicy()), /1 CVE/);
+});

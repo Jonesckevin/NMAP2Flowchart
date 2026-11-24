@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
-import { gunzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 
 import { contentTypeFor, createAssetStore, createStaticHandler, decodeEmbeddedAssets } from './static.mjs';
 
@@ -173,4 +173,49 @@ test('decodes the base64 map produced by the build', () => {
   const decoded = decodeEmbeddedAssets({ '/index.html': Buffer.from('shell').toString('base64') });
   const assets = createAssetStore(decoded);
   assert.equal(assets.get('/index.html').body.toString('utf8'), 'shell');
+});
+
+test('an asset embedded pre-gzipped is served without work and decompressed on demand', async (t) => {
+  const packed = decodeEmbeddedAssets({
+    '/index.html': {
+      body: Buffer.from('<html><div id="root"></div></html>').toString('base64'),
+      encoding: 'identity',
+      hash: 'shell-hash',
+    },
+    '/assets/app-packed.js': {
+      body: gzipSync(Buffer.from(BIG_JS)).toString('base64'),
+      encoding: 'gzip',
+      hash: 'packed-hash',
+    },
+  });
+
+  const assets = createAssetStore(packed);
+  assert.equal(assets.get('/assets/app-packed.js').body, null, 'the identity bytes stay compressed until needed');
+  assert.equal(assets.get('/assets/app-packed.js').etag, '"packed-hash"');
+
+  const server = await start(packed);
+  t.after(server.close);
+
+  const compressed = await rawRequest(`${server.base}/assets/app-packed.js`, {
+    headers: { 'Accept-Encoding': 'gzip' },
+  });
+  assert.equal(compressed.status, 200);
+  assert.equal(compressed.headers['content-encoding'], 'gzip');
+  assert.equal(compressed.headers['content-length'], String(compressed.body.length));
+  assert.equal(gunzipSync(compressed.body).toString('utf8'), BIG_JS);
+  assert.equal(assets.get('/assets/app-packed.js').body, null, 'a gzip client never decompresses');
+
+  const plain = await rawRequest(`${server.base}/assets/app-packed.js`);
+  assert.equal(plain.headers['content-encoding'], undefined);
+  assert.equal(plain.body.toString('utf8'), BIG_JS);
+  assert.equal(plain.headers.etag, '"packed-hash"', 'the ETag is the same whichever encoding is served');
+
+  const notModified = await fetch(`${server.base}/assets/app-packed.js`, {
+    headers: { 'If-None-Match': '"packed-hash"' },
+  });
+  assert.equal(notModified.status, 304);
+});
+
+test('a malformed embedded entry is refused instead of served', () => {
+  assert.throws(() => createAssetStore({ '/index.html': 42 }), /Unsupported asset entry/);
 });

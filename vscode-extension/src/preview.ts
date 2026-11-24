@@ -4,12 +4,17 @@ import type { RenderPicture, RenderResult } from './render';
 
 /**
  * The preview page. It is one self-contained HTML document – inline SVG, inline
- * style, no script – so the webview needs no resource roots and nothing from the
- * extension host can be reached from it.
+ * style, one nonce-guarded inline script – so the webview needs no resource roots and
+ * nothing from the extension host can be reached from it.
  *
  * The chrome and the picture share one theme, which is why the page carries
  * `data-theme` rather than borrowing the editor's colours: a dark diagram under a
  * forced-light preview has to sit on a light page, and vice versa.
+ *
+ * The Fit / 100% switch is a pair of radios and two CSS rules: a wide diagram can be
+ * read at its own size by scrolling, without any script. The script exists for one
+ * job – PNG export – because rasterising means drawing to a canvas, which only the
+ * page can do; it answers a `png` message from the host and nothing else.
  */
 
 export type PreviewOptions = {
@@ -45,19 +50,22 @@ const STYLE = `
     color-scheme: dark;
   }
   * { box-sizing: border-box; }
+  html, body { height: 100%; }
   body {
     margin: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
     font-family: var(--vscode-font-family);
     font-size: var(--vscode-font-size);
     color: var(--pv-fg);
     background: var(--pv-bg);
   }
   .bar {
-    position: sticky;
-    top: 0;
+    flex: none;
     z-index: 2;
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: 8px;
     padding: 6px 12px;
     border-bottom: 1px solid var(--pv-border);
@@ -67,20 +75,48 @@ const STYLE = `
   .bar .name { font-weight: 600; }
   .bar .meta { color: var(--pv-dim); margin-left: auto; white-space: nowrap; }
   .bar .theme { color: var(--pv-dim); white-space: nowrap; cursor: default; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; align-self: center; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
   .dot.ok { background: #2fd6a5; }
   .dot.bad { background: var(--pv-error); }
   .dot.empty { background: var(--pv-dim); opacity: .5; }
-  .stage { padding: 18px; }
+
+  /* The zoom switch: real radios, so it works from the keyboard and needs no script. */
+  .zoom { display: inline-flex; gap: 2px; align-items: center; }
+  .zoom-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+  .zoom label {
+    padding: 1px 7px;
+    border: 1px solid var(--pv-border);
+    border-radius: 5px;
+    color: var(--pv-dim);
+    font-size: 11px;
+    line-height: 16px;
+    cursor: pointer;
+    user-select: none;
+  }
+  #pv-fit:checked ~ .bar label[for='pv-fit'],
+  #pv-actual:checked ~ .bar label[for='pv-actual'] {
+    background: var(--pv-code);
+    color: var(--pv-fg);
+    border-color: var(--pv-dim);
+  }
+  #pv-fit:focus-visible ~ .bar label[for='pv-fit'],
+  #pv-actual:focus-visible ~ .bar label[for='pv-actual'] {
+    outline: 2px solid var(--pv-fg);
+    outline-offset: 1px;
+  }
+
+  .stage { flex: 1 1 auto; overflow: auto; padding: 18px; }
   .sheet {
     display: inline-block;
-    max-width: 100%;
     padding: 6px;
     border-radius: 8px;
     background: var(--pv-sheet);
     box-shadow: 0 6px 24px var(--pv-shadow);
   }
-  .sheet svg { display: block; max-width: 100%; height: auto; }
+  /* Fit is the default: the whole diagram, however small that makes it. */
+  .sheet svg { display: block; height: auto; max-width: 100%; }
+  /* 100%: the diagram at its own size, with the stage scrolling instead of clipping. */
+  #pv-actual:checked ~ .stage .sheet svg { max-width: none; }
   .sheet.is-stale { opacity: .45; }
   .notice {
     margin: 0 0 16px;
@@ -126,6 +162,76 @@ function sheet(picture: RenderPicture, stale: boolean): string {
   return `<div class="sheet${stale ? ' is-stale' : ''}">${picture.svg}</div>`;
 }
 
+/**
+ * The zoom switch. The radios are body-level so the `.stage` can react to them with a
+ * sibling selector – that is the whole mechanism, and it is why the page needs no
+ * script and still works from the keyboard.
+ */
+const ZOOM_INPUTS = `<input class="zoom-input" type="radio" name="zoom" id="pv-fit" checked />
+<input class="zoom-input" type="radio" name="zoom" id="pv-actual" />`;
+
+const ZOOM_LABELS = `<span class="zoom"><label for="pv-fit" title="Fit: scale the diagram to the panel">Fit</label><label for="pv-actual" title="100%: draw at full size and scroll for the rest">100%</label></span>`;
+
+/**
+ * The only script in the page. A PNG has to be rasterised and only the webview has a
+ * canvas, so this draws the SVG already on screen and hands back a data URL. `ready`
+ * tells the host the page can be asked – a freshly set `html` runs the script after the
+ * host's first message would have arrived – and no other message is accepted.
+ */
+const SCRIPT = `
+  const vscode = acquireVsCodeApi();
+  const post = (message) => vscode.postMessage(message);
+
+  /** A canvas can only be so large: shrink the requested scale to stay inside it. */
+  const MAX_PIXELS = 40e6;
+
+  async function rasterize(requested) {
+    const svg = document.querySelector('.sheet svg');
+    if (!svg) throw new Error('nothing to draw');
+    const width = Number(svg.getAttribute('width'));
+    const height = Number(svg.getAttribute('height'));
+    const scale = Math.min(Number(requested) || 1, Math.sqrt(MAX_PIXELS / (width * height)));
+    const source = new XMLSerializer().serializeToString(svg);
+    const url = URL.createObjectURL(new Blob([source], { type: 'image/svg+xml;charset=utf-8' }));
+    try {
+      const image = new Image();
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = () => reject(new Error('the picture could not be drawn'));
+        image.src = url;
+      });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
+      const context = canvas.getContext('2d');
+      context.fillStyle = '#ffffff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      return { dataUrl: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height, scale };
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  window.addEventListener('message', async (event) => {
+    const message = event.data;
+    if (!message || message.type !== 'png') return;
+    try {
+      post({ type: 'png', ok: true, ...(await rasterize(message.scale)) });
+    } catch (error) {
+      post({ type: 'png', ok: false, error: String((error && error.message) || error) });
+    }
+  });
+
+  post({ type: 'ready' });
+`;
+
+/** Per-render, so a page cannot run a script the host did not put there. */
+function nonce(): string {
+  return Math.random().toString(36).slice(2) + Date.now().toString(36);
+}
+
+
 export function previewHtml(result: RenderResult, options: PreviewOptions): string {
   const name = escapeXml(options.fileName);
 
@@ -149,20 +255,25 @@ export function previewHtml(result: RenderResult, options: PreviewOptions): stri
     body = sheet(result, false);
   }
 
+  const drawn = !result.ok ? options.lastGood : result.empty ? undefined : result;
+  const token = nonce();
+
   return `<!DOCTYPE html>
 <html lang="en" data-theme="${options.theme}">
 <head>
 <meta charset="utf-8" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${options.cspSource} 'unsafe-inline'; img-src ${options.cspSource} data:;" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${options.cspSource} 'unsafe-inline'; img-src ${options.cspSource} data: blob:; script-src 'nonce-${token}';" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${name || 'Flowchart'}</title>
 <style>${STYLE}</style>
 </head>
 <body>
+${drawn ? ZOOM_INPUTS : ''}
 <div class="bar"><span class="dot ${state}"></span><span class="name">${name || 'Flowchart'}</span><span class="theme" title="Preview theme: ${options.theme} · NMAP2Flowchart: Toggle Dark Preview">${
     options.theme === 'dark' ? '&#9789; dark' : '&#9788; light'
-  }</span><span class="meta">${meta}</span></div>
+  }</span>${drawn ? ZOOM_LABELS : ''}<span class="meta">${meta}</span></div>
 <div class="stage">${body}</div>
+<script nonce="${token}">${SCRIPT}</script>
 </body>
 </html>`;
 }

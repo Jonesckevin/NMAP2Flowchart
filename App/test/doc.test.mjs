@@ -10,20 +10,31 @@ import {
   absolutePosition,
   measureSection,
   nodeSize,
+  nodeSizer,
   sectionAt,
+  sectionAtFrames,
+  sectionFrames,
+  slotInSection,
+  slotsInSection,
 } from '../src/doc/measure';
 import {
   addLink,
   alignNodes,
   bringNodeZ,
   deleteLayer,
+  descendantNodeIds,
   duplicateNode,
+  groupIntoSection,
   patchNode,
   removeNodes,
+  regroupSections,
   setNodeSection,
+  setNoteSize,
 } from '../src/doc/operations';
 import { MAIN_LAYER, NOTES_LAYER, edgeArrow, edgeSides, nodeTitle } from '../src/doc/types';
 import { buildDesignFile, readDesignFile } from '../src/doc/designFile';
+import { buildScene } from '../src/graph/scene';
+import { defaultRiskPolicy } from '../src/doc/risk';
 import { HOST_H, HOST_W, NOTE_H, NOTE_W } from '../src/graph/layout';
 import { SAMPLE_FILE_NAME, SAMPLE_SCAN_XML } from '../src/data/sampleScan';
 
@@ -336,4 +347,351 @@ test('a second scan can land in a new layer or merge into the current one', () =
   assert.equal(merged.added, 0);
   assert.equal(merged.gone, 0);
   assert.equal(merged.doc.nodes.length, base.nodes.length);
+});
+
+test('the prepared section frames agree with the one-shot hit test', () => {
+  const document = createDocFromScan(parseNmapXml(SAMPLE_SCAN_XML, SAMPLE_FILE_NAME));
+  const frames = sectionFrames(document.nodes);
+
+  assert.equal(
+    frames.length,
+    document.nodes.filter((node) => node.kind === 'section').length,
+    'every section gets one frame',
+  );
+  assert.equal(sectionAtFrames(frames, { x: -5000, y: -5000 }), null);
+
+  for (const frame of frames) {
+    const inside = { x: frame.x + frame.w / 2, y: frame.y + frame.h / 2 };
+    assert.equal(sectionAt(document.nodes, inside), sectionAtFrames(frames, inside));
+    assert.equal(sectionAtFrames(frames, inside, { skip: frame.id }), sectionAt(document.nodes, inside, { skip: frame.id }));
+  }
+});
+
+const card = (id, x, y, extra = {}) => ({
+  id,
+  kind: 'host',
+  layerId: MAIN_LAYER,
+  position: { x, y },
+  host: { id: `h-${id}`, ip: `10.0.0.${id.length}`, hostnames: [], status: 'up', os: [], ports: [], scripts: [], hops: [] },
+  ...extra,
+});
+
+const overlapsCard = (slot, sibling, gap = 14) => {
+  const size = nodeSize(sibling);
+  return !(
+    slot.x + HOST_W + gap <= sibling.position.x ||
+    sibling.position.x + size.w + gap <= slot.x ||
+    slot.y + HOST_H + gap <= sibling.position.y ||
+    sibling.position.y + size.h + gap <= slot.y
+  );
+};
+
+test('a free slot in a dense section never lands on a card', () => {
+  const section = {
+    id: 's1',
+    kind: 'section',
+    layerId: MAIN_LAYER,
+    position: { x: 0, y: 0 },
+    cidr: '10.0.0.0/24',
+    size: { w: 6 * (HOST_W + 16) + 48, h: 2400 },
+  };
+  const children = [];
+  for (let row = 0; row < 5; row += 1) {
+    for (let col = 0; col < 6; col += 1) {
+      children.push(card(`c${row}-${col}`, 24 + col * (HOST_W + 16), 68 + row * (HOST_H + 14)));
+    }
+  }
+  // Off-grid cards, which is what a hand-dragged diagram looks like.
+  children.push(card('off', 40.5, 700.25));
+
+  const slot = slotInSection(section, children, { w: HOST_W, h: HOST_H });
+  assert.equal(
+    children.some((child) => overlapsCard(slot, child)),
+    false,
+    `slot ${slot.x},${slot.y} is free`,
+  );
+  assert.ok(slot.y >= 68, 'a card is never placed in the section header');
+});
+
+test('placing many cards at once keeps them off each other', () => {
+  const section = {
+    id: 's1',
+    kind: 'section',
+    layerId: MAIN_LAYER,
+    position: { x: 0, y: 0 },
+    cidr: '10.0.0.0/24',
+    size: { w: 8 * (HOST_W + 16), h: 3000 },
+  };
+  const siblings = [card('a', 24, 68), card('b', 24 + HOST_W + 16, 68)];
+  const placed = slotsInSection(section, siblings, 26, { w: HOST_W, h: HOST_H });
+
+  assert.equal(placed.length, 26);
+  const taken = [...siblings.map((node) => node.position)];
+  for (const slot of placed) {
+    assert.equal(taken.some((position) => Math.abs(position.x - slot.x) < 1 && Math.abs(position.y - slot.y) < 1), false);
+    assert.equal(
+      siblings.some((sibling) => overlapsCard(slot, sibling)),
+      false,
+    );
+    taken.push(slot);
+  }
+  assert.equal(new Set(placed.map((slot) => `${slot.x}:${slot.y}`)).size, placed.length);
+});
+
+test('slot search stays fast in a full section', () => {
+  const section = {
+    id: 's1',
+    kind: 'section',
+    layerId: MAIN_LAYER,
+    position: { x: 0, y: 0 },
+    cidr: '10.0.0.0/24',
+    size: { w: 10 * (HOST_W + 16), h: 4000 },
+  };
+  const children = Array.from({ length: 400 }, (_, index) =>
+    card(`c${index}`, 24 + (index % 10) * (HOST_W + 16), 68 + Math.floor(index / 10) * (HOST_H + 14)),
+  );
+
+  const started = Date.now();
+  const placed = slotsInSection(section, children, 50, { w: HOST_W, h: HOST_H });
+  const elapsed = Date.now() - started;
+
+  assert.equal(new Set(placed.map((slot) => `${slot.x}:${slot.y}`)).size, placed.length);
+  assert.ok(elapsed < 250, `placing 50 cards in a 400-card section took ${elapsed} ms`);
+});
+
+test('hosts group by the scan range, not by a fixed /24', () => {
+  // One /22: the third octet runs 0-3, which is what a /22 masks.
+  const block = (octet) =>
+    Array.from({ length: 3 }, (_, index) => `<host><status state="up"/><address addr="10.0.${octet}.${index + 1}" addrtype="ipv4"/></host>`).join('');
+  const xml = `<?xml version="1.0"?>
+    <nmaprun scanner="nmap" args="nmap -sn -oX wide.xml 10.0.0.0/22" start="1761998400">
+      ${block(0)}${block(1)}${block(2)}${block(3)}
+    </nmaprun>`;
+
+  const wide = createDocFromScan(parseNmapXml(xml, 'wide.xml'));
+  assert.deepEqual(wide.grouping, { ipv4: 22 }, 'the /22 the scan names is the grouping');
+  assert.equal(wide.targets[0], '10.0.0.0/22');
+  const sections = wide.nodes.filter((node) => node.kind === 'section');
+  assert.equal(sections.length, 1);
+  assert.equal(sections[0].cidr, '10.0.0.0/22');
+  assert.equal(wide.nodes.filter((node) => node.kind === 'host').length, 12);
+
+  // A /24 scan keeps /24 frames; with no target information at all the grouping is
+  // simply absent, and the layout falls back to the usual /24.
+  const narrow = createDocFromScan(parseNmapXml(xml.replace('10.0.0.0/22', '10.0.0.0/24'), 'narrow.xml'));
+  assert.deepEqual(narrow.grouping, { ipv4: 24 });
+  assert.equal(narrow.nodes.filter((node) => node.kind === 'section').length, 4, 'one frame per /24');
+
+  const blind = createDocFromScan(parseNmapXml(xml.replace('args=', 'argsx='), 'blind.xml'));
+  assert.equal(blind.grouping, undefined, 'nothing to suggest a grouping from');
+  assert.equal(blind.nodes.filter((node) => node.kind === 'section').length, 4);
+
+  const explicit = createDocFromScan(parseNmapXml(xml, 'wide.xml'), { ipv4: 30 });
+  assert.deepEqual(explicit.grouping, { ipv4: 30 });
+  assert.equal(explicit.nodes.filter((node) => node.kind === 'section').length, 4, 'a /30 holds three hosts');
+});
+
+test('an IPv6 scan groups by its real /64 and sorts numerically', () => {
+  const xml = `<?xml version="1.0"?>
+    <nmaprun scanner="nmap" args="nmap -6 -oX v6.xml 2001:db8:1:2::/64">
+      <host><status state="up"/><address addr="2001:db8:1:2::10" addrtype="ipv6"/></host>
+      <host><status state="up"/><address addr="2001:db8:1:2::2" addrtype="ipv6"/></host>
+      <host><status state="up"/><address addr="2001:db8:1:9::1" addrtype="ipv6"/></host>
+    </nmaprun>`;
+
+  const doc = createDocFromScan(parseNmapXml(xml, 'v6.xml'));
+  const cidrs = doc.nodes.filter((node) => node.kind === 'section').map((node) => node.cidr);
+  assert.deepEqual(cidrs, ['2001:db8:1:2::/64', '2001:db8:1:9::/64']);
+
+  const section = doc.nodes.find((node) => node.cidr === '2001:db8:1:2::/64');
+  const ordered = doc.nodes.filter((node) => node.parentId === section.id).map((node) => node.position.y);
+  assert.deepEqual(ordered, [...ordered].sort((a, b) => a - b), '::2 is drawn above ::10');
+});
+
+test('regrouping rebuilds generated frames and leaves hand-made sections alone', () => {
+  const doc = createDocFromScan(sampleScan());
+  const host = doc.nodes.find((node) => node.kind === 'host');
+  const manual = {
+    ...doc,
+    nodes: [
+      ...doc.nodes,
+      { id: 'section:mine', kind: 'section', layerId: MAIN_LAYER, position: { x: 4000, y: 4000 }, cidr: '10.9.9.0/24', label: 'My rack', size: { w: 520, h: 360 }, manualSize: true },
+      { ...host, id: 'host:rack-1', parentId: 'section:mine', position: { x: 40, y: 80 } },
+    ],
+  };
+
+  const regrouped = regroupSections(manual, { ipv4: 23 });
+  const mine = regrouped.nodes.find((node) => node.id === 'section:mine');
+  assert.deepEqual(mine.position, { x: 4000, y: 4000 }, 'a hand-made section does not move');
+  assert.equal(regrouped.nodes.find((node) => node.id === 'host:rack-1').parentId, 'section:mine');
+
+  const frames = regrouped.nodes.filter((node) => node.kind === 'section' && !node.label && node.cidr);
+  assert.ok(frames.length > 0);
+  assert.ok(frames.every((node) => node.cidr.endsWith('/23')), 'generated frames follow the new grouping');
+  assert.deepEqual(regrouped.grouping, { ipv4: 23 });
+
+  const moved = regrouped.nodes.filter((node) => node.kind === 'host' && node.parentId !== 'section:mine');
+  assert.ok(moved.every((node) => frames.some((frame) => frame.id === node.parentId)));
+  assert.equal(moved.length, doc.nodes.filter((node) => node.kind === 'host').length, 'no card is lost');
+  assert.equal(new Set(regrouped.nodes.map((node) => node.id)).size, regrouped.nodes.length, 'ids stay unique');
+});
+
+/** A frame holding two frames, each with a card – the shape the nesting work adds. */
+const nestedDoc = () => {
+  const doc = createDocFromScan(sampleScan());
+  const sections = doc.nodes.filter((node) => node.kind === 'section').slice(0, 2);
+  const outer = {
+    id: 'section:outer',
+    kind: 'section',
+    layerId: MAIN_LAYER,
+    position: { x: 2000, y: 2000 },
+    label: 'HQ',
+  };
+  const inner = sections.map((section, index) => {
+    const absolute = absolutePosition(section, new Map(doc.nodes.map((node) => [node.id, node])));
+    return {
+      ...section,
+      parentId: outer.id,
+      position: { x: 40 + index * 420, y: 80 },
+      size: undefined,
+      manualSize: false,
+      collapsed: false,
+      // The originals are left where they were; this frame is the group's.
+      label: `inner-${index}`,
+      _absolute: absolute,
+    };
+  });
+  const nodes = [
+    ...doc.nodes.filter((node) => !sections.some((section) => section.id === node.id)),
+    ...inner.map(({ _absolute, ...node }) => node),
+    outer,
+  ];
+  return { doc: { ...doc, nodes }, outer, inner: inner.map(({ _absolute, ...node }) => node) };
+};
+
+test('a section can hold sections, and nothing can be dropped into itself', () => {
+  const { doc, outer, inner } = nestedDoc();
+  const moved = setNodeSection(doc, inner[0].id, outer.id, 'append');
+  const item = moved.nodes.find((node) => node.id === inner[0].id);
+  assert.equal(item.parentId, outer.id);
+  assert.ok(item.position.x >= 24 && item.position.y >= 44, 'positioned inside the parent frame');
+
+  assert.equal(setNodeSection(moved, outer.id, inner[0].id), moved, 'a frame never moves into its own child');
+  assert.equal(setNodeSection(moved, outer.id, outer.id), moved, 'a frame never moves into itself');
+
+  const released = setNodeSection(moved, inner[0].id, null);
+  assert.equal(released.nodes.find((node) => node.id === inner[0].id).parentId, null);
+
+  const descendants = descendantNodeIds(doc.nodes, outer.id);
+  for (const node of inner) assert.ok(descendants.has(node.id), 'a nested frame is a descendant');
+  assert.equal(descendants.has('section:outer'), false, 'a frame is not its own descendant');
+  assert.ok(
+    descendants.size > inner.length,
+    'the cards inside the nested frames come along, so they are descendants too',
+  );
+});
+
+test('a frame is measured from its finished children, so nesting round sizes hold', () => {
+  const { doc, outer, inner } = nestedDoc();
+  const sizeOf = nodeSizer(doc.nodes);
+  const innerSize = sizeOf(inner[0]);
+  assert.ok(innerSize.w >= SECTION_MIN_W && innerSize.h >= SECTION_MIN_H);
+  assert.deepEqual(measureSection(inner[0], doc.nodes.filter((node) => node.parentId === inner[0].id)), innerSize);
+
+  const outerSize = sizeOf(outer);
+  assert.ok(
+    outerSize.w > inner[0].position.x + innerSize.w,
+    'the outer frame encloses the inner one at its position',
+  );
+  assert.ok(outerSize.h > inner[0].position.y + innerSize.h);
+
+  const frames = sectionFrames(doc.nodes);
+  const outerFrame = frames.find((frame) => frame.id === outer.id);
+  const innerFrame = frames.find((frame) => frame.id === inner[0].id);
+  assert.equal(innerFrame.x, outerFrame.x + inner[0].position.x, 'nested frames are found by absolute position');
+  const centre = { x: innerFrame.x + innerFrame.w / 2, y: innerFrame.y + innerFrame.h / 2 };
+  assert.equal(sectionAt(doc.nodes, centre), inner[0].id, 'the innermost frame wins the hit test');
+});
+
+test('a collapsed frame hides the frames and cards inside it', () => {
+  const { doc, outer } = nestedDoc();
+  const collapsed = patchNode(doc, outer.id, { collapsed: true });
+  const scene = buildScene(collapsed, defaultRiskPolicy());
+  assert.equal(scene.ids.has(outer.id), true, 'the collapsed frame is still drawn');
+  const nested = collapsed.nodes.filter((node) => node.parentId === outer.id);
+  assert.ok(nested.length > 0);
+  for (const node of nested) {
+    assert.equal(scene.ids.has(node.id), false, `${node.id} is hidden with its parent`);
+  }
+  const nestedCards = collapsed.nodes.filter((node) => nested.some((item) => item.id === node.parentId));
+  assert.ok(nestedCards.length > 0);
+  for (const node of nestedCards) assert.equal(scene.ids.has(node.id), false);
+});
+
+test('grouping a selection builds a frame around it and keeps every position', () => {
+  const { doc, outer, inner } = nestedDoc();
+  const byId = new Map(doc.nodes.map((node) => [node.id, node]));
+  const before = inner.map((node) => absolutePosition(node, byId));
+
+  const result = groupIntoSection(doc, inner.map((node) => node.id), 'Both racks');
+  assert.ok(result);
+  const section = result.doc.nodes.find((node) => node.id === result.id);
+  assert.equal(section.kind, 'section');
+  assert.equal(nodeTitle(section), 'Both racks');
+
+  const after = new Map(result.doc.nodes.map((node) => [node.id, node]));
+  inner.forEach((node, index) => {
+    const placed = after.get(node.id);
+    assert.equal(placed.parentId, result.id, 'the selected frames become children of the new one');
+    assert.deepEqual(absolutePosition(placed, after), before[index], 'grouping never moves anything');
+  });
+
+  const frame = sectionFrames(result.doc.nodes).find((item) => item.id === result.id);
+  const child = sectionFrames(result.doc.nodes).find((item) => item.id === inner[0].id);
+  assert.ok(frame.x <= child.x && frame.y <= child.y, 'the new frame encloses its members');
+  assert.ok(frame.x + frame.w >= child.x + child.w && frame.y + frame.h >= child.y + child.h);
+});
+
+test('grouping frames does not lift the cards out of them', () => {
+  const { doc, inner } = nestedDoc();
+  const memberCards = doc.nodes.filter((node) => node.parentId === inner[0].id);
+  assert.ok(memberCards.length > 0);
+
+  const result = groupIntoSection(doc, inner.map((node) => node.id));
+  assert.ok(result);
+  for (const card of memberCards) {
+    assert.equal(
+      result.doc.nodes.find((node) => node.id === card.id).parentId,
+      inner[0].id,
+      'only the outermost members are re-parented',
+    );
+  }
+});
+
+test('a note keeps the size it was dragged to', () => {
+  const doc = createDocFromScan(sampleScan());
+  const note = { id: 'note:one', kind: 'note', layerId: NOTES_LAYER, position: { x: 0, y: 0 }, notes: 'hello' };
+  const withNote = { ...doc, nodes: [...doc.nodes, note] };
+  assert.deepEqual(nodeSize(note), { w: NOTE_W, h: NOTE_H });
+
+  const sized = setNoteSize(withNote, note.id, { w: 320.4, h: 210.6 });
+  const stored = sized.nodes.find((node) => node.id === note.id);
+  assert.deepEqual(stored.size, { w: 320, h: 211 });
+  assert.deepEqual(nodeSize(stored), { w: 320, h: 211 });
+
+  assert.equal(withNote.nodes.find((node) => node.id === note.id).size, undefined, 'the source is untouched');
+  assert.deepEqual(setNoteSize(withNote, 'host:nope', { w: 10, h: 10 }), withNote, 'only a note can be resized');
+  assert.equal(setNoteSize(sized, note.id, null).nodes.find((node) => node.id === note.id).size, undefined);
+});
+
+test('deleting a frame adopts what it held at any depth', () => {
+  const { doc, outer, inner } = nestedDoc();
+  const byId = new Map(doc.nodes.map((node) => [node.id, node]));
+  const card = doc.nodes.find((node) => node.parentId === inner[0].id);
+  const where = absolutePosition(card, byId);
+
+  const removed = removeNodes(doc, [outer.id, ...inner.map((node) => node.id)]);
+  const adopted = removed.nodes.find((node) => node.id === card.id);
+  assert.equal(adopted.parentId, null);
+  assert.deepEqual(adopted.position, where, 'it keeps the place it had on the canvas');
 });

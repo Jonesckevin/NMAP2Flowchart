@@ -83,3 +83,58 @@ test('cards inside a section align in absolute coordinates', () => {
   assert.ok(vertical);
   assert.ok(Math.abs(vertical.at - 524) < 0.5, 'the shared edge is compared in absolute space');
 });
+
+test('the prepared index answers exactly like a full scan', async () => {
+  const { createGuideIndex, guidesFromIndex } = await import('../src/graph/guides');
+  const { absolutePosition, nodeSize } = await import('../src/doc/measure');
+
+  // A grid plus a few off-grid cards: the index must keep the same tolerance and
+  // the same span as the one-shot helper it replaced.
+  const cards = [];
+  for (let row = 0; row < 12; row += 1) {
+    for (let col = 0; col < 12; col += 1) cards.push(host(`g${row}-${col}`, col * (HOST_W + 16), row * (HOST_H + 14)));
+  }
+  cards.push(host('off-1', 37.5, 611.25));
+  cards.push(host('off-2', 1000.75, 3.5));
+  const document = doc(...cards);
+  const dragged = cards[0];
+  const byId = new Map(document.nodes.map((node) => [node.id, node]));
+  const index = createGuideIndex(document, dragged.id);
+  const size = nodeSize(dragged);
+
+  for (const position of [
+    { x: 0, y: 0 },
+    { x: 19, y: 98 },
+    { x: 232, y: 110 },
+    { x: -14, y: 611.25 },
+    { x: 1000.75, y: 3.5 },
+    { x: 5000, y: 5000 },
+  ]) {
+    const absolute = absolutePosition({ ...dragged, position }, byId);
+    const expected = alignmentGuides(document, dragged, position, 5);
+    const actual = guidesFromIndex(index, { x: absolute.x, y: absolute.y, w: size.w, h: size.h }, 5);
+    assert.deepEqual(actual, expected, `position ${position.x},${position.y}`);
+  }
+});
+
+test('a drag does not rescan the document per frame', async () => {
+  const { createGuideIndex, guidesFromIndex } = await import('../src/graph/guides');
+
+  const cards = Array.from({ length: 2000 }, (_, index) =>
+    host(`n${index}`, (index % 40) * 240, Math.floor(index / 40) * 120),
+  );
+  const document = doc(...cards);
+
+  const started = Date.now();
+  const index = createGuideIndex(document, 'n0');
+  const prepared = Date.now() - started;
+
+  const frameStarted = Date.now();
+  for (let step = 0; step < 600; step += 1) {
+    guidesFromIndex(index, { x: step, y: step / 2, w: HOST_W, h: HOST_H }, 5);
+  }
+  const frames = Date.now() - frameStarted;
+
+  assert.ok(prepared < 250, `preparing 2,000 cards took ${prepared} ms`);
+  assert.ok(frames < 250, `600 drag frames took ${frames} ms`);
+});

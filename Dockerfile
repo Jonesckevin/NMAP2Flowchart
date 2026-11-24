@@ -15,6 +15,8 @@ RUN npm ci --no-audit --no-fund
 COPY --chown=node:node App/tsconfig.json App/tsconfig.app.json App/tsconfig.node.json App/vite.config.ts App/index.html ./
 COPY --chown=node:node App/public ./public
 COPY --chown=node:node App/src ./src
+# `npm run build` ends with the bundle guard, which checks the shape of dist/.
+COPY --chown=node:node App/scripts/check-bundles.mjs ./scripts/
 
 RUN npm run build
 

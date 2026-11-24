@@ -593,3 +593,93 @@ test('the expanded layout round-trips the sample scan', () => {
     code.split('\n'),
   );
 });
+
+test('editing code keeps the scan history of the ports it rewrites', () => {
+  const scan = parseNmapXml(SAMPLE_SCAN_XML, SAMPLE_FILE_NAME);
+  const base = createDocFromScan(scan);
+  const before = base.nodes.find((node) => node.host && node.host.ports.some((port) => port.state === 'open'));
+  assert.ok(before, 'the sample has an open port to carry');
+
+  const code = docToCode(base, MAIN_LAYER);
+  const applied = applyLayerCode(base, MAIN_LAYER, code);
+  assert.equal(applied.ok, true, applied.ok ? '' : applied.error);
+
+  const after = applied.doc.nodes.find((node) => node.host?.ip === before.host.ip);
+  const port = after.host.ports.find((entry) => entry.port === before.host.ports.find((item) => item.state === 'open').port);
+  const original = before.host.ports.find((entry) => entry.port === port.port);
+
+  assert.equal(after.host.seenAt, before.host.seenAt, 'when the host was last seen survives a code edit');
+  assert.equal(after.host.scanFile, before.host.scanFile);
+  assert.equal(port.firstSeen, original.firstSeen, 'a port keeps its first-seen time');
+  assert.equal(port.lastSeen, original.lastSeen);
+});
+
+test('the grouping prefix survives a code round trip', () => {
+  const doc = { ...createDocFromScan(parseNmapXml(SAMPLE_SCAN_XML, SAMPLE_FILE_NAME)), grouping: { ipv4: 22 } };
+  const code = docToCode(doc, MAIN_LAYER);
+  assert.match(code, /^grouping: \/22$/m, 'the header states the grouping');
+
+  const model = parseCode(code);
+  assert.equal(model.ok, true, model.ok ? '' : model.error);
+  assert.deepEqual(model.model.grouping, { ipv4: 22 });
+
+  const applied = applyLayerCode(doc, MAIN_LAYER, code);
+  assert.equal(applied.ok, true, applied.ok ? '' : applied.error);
+  assert.deepEqual(applied.doc.grouping, { ipv4: 22 });
+
+  const cleared = applyLayerCode(doc, MAIN_LAYER, code.replace('grouping: /22', 'grouping: auto'));
+  assert.equal(cleared.ok, true, cleared.ok ? '' : cleared.error);
+  assert.equal(cleared.doc.grouping, undefined, 'auto clears the stored prefix');
+
+  const untouched = applyLayerCode(doc, MAIN_LAYER, code.replace(/^grouping: \/22\n/m, ''));
+  assert.equal(untouched.ok, true);
+  assert.deepEqual(untouched.doc.grouping, { ipv4: 22 }, 'omitting the line changes nothing');
+
+  const junk = parseCode('flowchart LR\ngrouping: /129');
+  assert.equal(junk.ok, false);
+  assert.match(junk.error, /grouping expects a prefix/);
+});
+
+test('a frame inside a frame survives the code round trip', () => {
+  const first = applyLayerCode(
+    emptyDoc(),
+    MAIN_LAYER,
+    [
+      'flowchart LR',
+      'layer: "Campus"',
+      '',
+      'subgraph site["Site A"]',
+      '  subgraph floor1["Floor 1"]',
+      '    desk["desk-01"] host: "10.0.0.11" ports: "22/ssh"',
+      '  end',
+      '  subgraph floor2["Floor 2"]',
+      '    ap["ap-02"] host: "10.0.0.12" ports: "443/http"',
+      '  end',
+      'end',
+    ].join('\n'),
+  );
+  assert.equal(first.ok, true, first.ok ? '' : first.error);
+
+  // The text nests the frames, and so does the document.
+  const text = docToCode(first.doc, MAIN_LAYER);
+  assert.match(text, /subgraph site\["Site A"\]/);
+  assert.match(text, /\n {4}subgraph floor1\["Floor 1"\]/, 'the inner frame is one level deeper');
+  assert.match(text, /\n {6}desk\["desk-01"\]/, 'the card sits inside its own frame');
+
+  const site = first.doc.nodes.find((node) => nodeTitle(node) === 'Site A');
+  const floor = first.doc.nodes.find((node) => nodeTitle(node) === 'Floor 1');
+  const desk = first.doc.nodes.find((node) => nodeTitle(node) === 'desk-01');
+  assert.equal(floor.parentId, site.id);
+  assert.equal(desk.parentId, floor.id);
+  assert.ok(desk.position.x >= 24 && desk.position.y >= 44, 'the layout keeps the card inside the inner frame');
+  assert.ok(
+    nodeSize(floor).w >= 300 && nodeSize(site).w >= nodeSize(floor).w,
+    'the outer frame is measured from the inner ones',
+  );
+
+  const second = applyLayerCode(first.doc, MAIN_LAYER, text);
+  assert.equal(second.ok, true, second.ok ? '' : second.error);
+  const again = second.doc.nodes.find((node) => nodeTitle(node) === 'Floor 1');
+  assert.ok(again, 'the nested frame survives a second pass');
+  assert.equal(second.doc.nodes.find((node) => nodeTitle(node) === 'desk-01').parentId, again.id);
+});

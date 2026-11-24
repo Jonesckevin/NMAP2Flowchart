@@ -2,7 +2,7 @@
   "name": "nmap2flowcharts",
   "displayName": "NMAP2Flowcharts",
   "description": "Write NMAP2Flowchart network diagrams as code, or import an nmap XML scan: syntax highlighting and a live, light-or-dark flowchart preview beside the editor.",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "publisher": "jonesckevin",
   "license": "MIT",
   "engines": {
@@ -77,10 +77,25 @@
         "icon": "$(open-preview)"
       },
       {
-        "command": "n2f.exportSvg",
-        "title": "Export Diagram as SVG…",
+        "command": "n2f.export",
+        "title": "Export Diagram…",
         "category": "NMAP2Flowchart",
         "icon": "$(export)"
+      },
+      {
+        "command": "n2f.exportSvg",
+        "title": "Export Diagram as SVG",
+        "category": "NMAP2Flowchart"
+      },
+      {
+        "command": "n2f.exportPng",
+        "title": "Export Diagram as PNG (3×)",
+        "category": "NMAP2Flowchart"
+      },
+      {
+        "command": "n2f.exportJson",
+        "title": "Export Design File (JSON) for NMAP2Flowchart",
+        "category": "NMAP2Flowchart"
       },
       {
         "command": "n2f.importNmap",
@@ -127,6 +142,11 @@
           "group": "navigation@2"
         },
         {
+          "command": "n2f.export",
+          "when": "editorLangId == n2f",
+          "group": "navigation@3"
+        },
+        {
           "command": "n2f.togglePreviewTheme",
           "when": "activeWebviewPanelId == n2f.preview",
           "group": "navigation"
@@ -144,7 +164,7 @@
           "group": "navigation"
         },
         {
-          "command": "n2f.exportSvg",
+          "command": "n2f.export",
           "when": "editorLangId == n2f",
           "group": "navigation"
         },

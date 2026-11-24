@@ -2,14 +2,14 @@
   "name": "nmap2flowchart",
   "productName": "NMAP2Flowchart",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.4.0",
   "type": "module",
   "imports": {
     "#app-bundle": "./build/sea/embedded-app.mjs"
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node scripts/check-bundles.mjs",
     "lint": "oxlint",
     "preview": "vite preview",
     "api": "node server/index.mjs",

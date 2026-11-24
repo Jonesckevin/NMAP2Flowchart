@@ -76,6 +76,32 @@ async function loadScan() {
   return import(`${pathToFileURL(out).href}?t=${Date.now()}`);
 }
 
+async function loadDesign() {
+  const out = path.join(TMP, 'design.test.mjs');
+  await build({
+    entryPoints: [path.join(ROOT, 'src', 'design.ts')],
+    outfile: out,
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    logLevel: 'silent',
+  });
+  return import(`${pathToFileURL(out).href}?t=${Date.now()}`);
+}
+
+async function loadDesignReader() {
+  const out = path.join(TMP, 'reader.test.mjs');
+  await build({
+    entryPoints: [path.join(ROOT, 'src', 'core', 'app', 'doc', 'designFile.ts')],
+    outfile: out,
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    logLevel: 'silent',
+  });
+  return import(`${pathToFileURL(out).href}?t=${Date.now()}`);
+}
+
 const SAMPLE = `%% lab
 flowchart LR
 layer: "DMZ" color: #4b9fff
@@ -94,6 +120,8 @@ console.log(`nmap2flowchart extension · ${ROOT}\n`);
 const { renderCode } = await loadRenderer();
 const { previewHtml } = await loadPreview();
 const { scanToCode } = await loadScan();
+const { designExport } = await loadDesign();
+const { readDesignFile } = await loadDesignReader();
 
 await test('a diagram renders to an SVG with its labels', () => {
   const result = renderCode(SAMPLE);
@@ -183,6 +211,73 @@ await test('the preview page carries the theme it was drawn in', () => {
   assert.ok(page('dark').includes('data-theme="dark"'));
   assert.ok(page('light').includes('light</span>'), 'the bar names the palette');
   assert.ok(page('dark').includes('dark</span>'));
+});
+
+await test('a wide diagram can be read at its own size', () => {
+  const result = renderCode(SAMPLE);
+  const html = previewHtml(result, { cspSource: 'c', fileName: 'lab.n2f', theme: 'light' });
+  assert.ok(html.includes('id="pv-fit"') && html.includes('id="pv-actual"'), 'a Fit / 100% switch');
+  assert.ok(html.includes('#pv-actual:checked ~ .stage'), 'the switch is a CSS rule, not a script');
+  assert.ok(html.includes('overflow: auto'), 'and the stage scrolls rather than clipping');
+
+  const empty = previewHtml(
+    { ok: true, empty: true, svg: '', width: 0, height: 0, nodes: 0, edges: 0, sections: 0 },
+    { cspSource: 'c', fileName: 'new.n2f', theme: 'light' },
+  );
+  assert.equal(empty.includes('id="pv-actual"'), false, 'nothing to zoom without a picture');
+});
+
+await test('the one script is nonce-guarded and only answers a PNG request', () => {
+  const html = previewHtml(renderCode(SAMPLE), { cspSource: 'c', fileName: 'lab.n2f', theme: 'light' });
+  const script = /<script nonce="([^"]+)">([\s\S]*?)<\/script>/.exec(html);
+  assert.ok(script, 'the page has an inline script');
+  assert.ok(html.includes(`script-src 'nonce-${script[1]}'`), 'the CSP allows only that nonce');
+  assert.ok(html.includes("default-src 'none'"), 'and nothing else loads');
+  assert.ok(html.includes('img-src'), 'blob:/data: images are allowed for the rasteriser');
+  assert.equal(html.match(/<script/g).length, 1, 'exactly one script');
+  assert.ok(script[2].includes("message.type !== 'png'"), 'it ignores any other message');
+  assert.ok(script[2].includes('toDataURL'), 'and returns a PNG');
+  assert.ok(script[2].includes("post({ type: 'ready' })"), 'telling the host when it can be asked');
+  assert.equal(html.includes('onload='), false, 'no inline handlers');
+
+  const other = previewHtml(renderCode(SAMPLE), { cspSource: 'c', fileName: 'lab.n2f', theme: 'light' });
+  assert.notEqual(
+    /nonce="([^"]+)"/.exec(html)[1],
+    /nonce="([^"]+)"/.exec(other)[1],
+    'a fresh nonce per render',
+  );
+});
+
+await test('the JSON export is the design file the web app opens', () => {
+  const result = designExport(SAMPLE, 'lab.n2f');
+  assert.equal(result.ok, true, result.ok ? '' : result.error);
+  assert.equal(result.fileName, 'lab.nmap2flowchart.json', 'named as the app names its downloads');
+  assert.equal(result.layerName, 'DMZ');
+  assert.equal(result.nodes, 4);
+  assert.equal(result.edges, 1);
+
+  const design = JSON.parse(result.json);
+  assert.equal(design.format, 'nmap2flowchart-design');
+  assert.equal(design.formatVersion, 1);
+  assert.equal(design.doc.layers.length, 1, 'one layer, the one the code describes');
+  assert.equal(design.doc.fileName, 'lab.n2f', 'it remembers where it came from');
+
+  // The reader the web app uses, on the bytes we would write.
+  const read = readDesignFile(result.json);
+  assert.equal(read.ok, true, read.ok ? '' : read.reason);
+  assert.equal(read.doc.nodes.length, 4, 'the app gets the same cards back');
+  assert.equal(read.doc.edges.length, 1);
+  assert.equal(read.repair.nodes, 0, 'and nothing needed repairing');
+});
+
+await test('nothing is exported from a broken or empty diagram', () => {
+  const broken = designExport('flowchart LR\nsubgraph x["X"]', 'bad.n2f');
+  assert.equal(broken.ok, false);
+  assert.equal(broken.line, 2);
+
+  const empty = designExport('%% only a comment\n', 'new.n2f');
+  assert.equal(empty.ok, false);
+  assert.match(empty.error, /empty/);
 });
 
 await test('the preview page escapes a hostile error message', () => {
@@ -302,6 +397,16 @@ await test('the manifest points at files that exist', async () => {
   const titleEntries = menus['editor/title'].filter((entry) => entry.command === 'n2f.importNmap');
   assert.ok(titleEntries.some((entry) => /xml/.test(entry.when)), 'shown on an open scan');
   assert.ok(titleEntries.some((entry) => /n2f/.test(entry.when)), 'and beside the preview button');
+
+  // Every export format is reachable, and the picker is the button on a diagram.
+  const ids = manifest.contributes.commands.map((entry) => entry.command);
+  for (const id of ['n2f.export', 'n2f.exportSvg', 'n2f.exportPng', 'n2f.exportJson']) {
+    assert.ok(ids.includes(id), `${id} is declared`);
+  }
+  assert.ok(
+    menus['editor/title'].some((entry) => entry.command === 'n2f.export' && /n2f/.test(entry.when)),
+    'the export button sits on a diagram',
+  );
 });
 
 await test('the grammar compiles and covers the language', async () => {
@@ -413,6 +518,11 @@ await test('the extension activates and drives a preview panel', async () => {
     },
   };
   const imported = [];
+  const written = [];
+  const notices = [];
+  let messageHandler;
+  let saveCount = 0;
+  const pngDataUrl = `data:image/png;base64,${Buffer.from('PNGDATA').toString('base64')}`;
   const scanText = await readFile(path.join(ROOT, 'samples', 'scan.xml'), 'utf8');
   const document = {
     languageId: 'n2f',
@@ -424,6 +534,7 @@ await test('the extension activates and drives a preview panel', async () => {
     ViewColumn: { Beside: 2 },
     ColorThemeKind: { Light: 1, Dark: 2, HighContrast: 3, HighContrastLight: 4 },
     ConfigurationTarget: { Global: 1 },
+    QuickPickItemKind: { Separator: -1, Default: 0 },
     commands: {
       registerCommand: (id, run) => {
         commands.set(id, run);
@@ -439,7 +550,9 @@ await test('the extension activates and drives a preview panel', async () => {
       onDidChangeConfiguration: () => ({ dispose() {} }),
       getConfiguration: () => configuration,
       fs: {
-        writeFile: async () => {},
+        writeFile: async (target, bytes) => {
+          written.push({ path: target.path, text: Buffer.from(bytes).toString('utf8') });
+        },
         stat: async () => ({ size: Buffer.byteLength(scanText) }),
         readFile: async () => Buffer.from(scanText, 'utf8'),
       },
@@ -461,16 +574,51 @@ await test('the extension activates and drives a preview panel', async () => {
       activeColorTheme: { kind: 2 },
       onDidChangeActiveColorTheme: () => ({ dispose() {} }),
       onDidChangeActiveTextEditor: () => ({ dispose() {} }),
-      showInformationMessage: async () => undefined,
+      showInformationMessage: async (message) => {
+        notices.push(message);
+        return undefined;
+      },
       showWarningMessage: async () => undefined,
-      showErrorMessage: async () => undefined,
+      showErrorMessage: async (message) => {
+        notices.push(`ERROR ${message}`);
+        return undefined;
+      },
       showOpenDialog: async () => undefined,
-      showSaveDialog: async () => undefined,
+      showSaveDialog: async () => {
+        saveCount += 1;
+        return { scheme: 'file', path: `/out/export-${saveCount}`, toString: () => `file:///out/export-${saveCount}` };
+      },
       showTextDocument: async (opened) => opened,
       createWebviewPanel: () => {
+        const webview = {
+          cspSource: 'vscode-resource://test',
+          _html: '',
+          get html() {
+            return this._html;
+          },
+          // A real page runs its script after the host sets the html, which is when it
+          // says it is ready; the fake does the same on the next tick.
+          set html(value) {
+            this._html = value;
+            setTimeout(() => messageHandler?.({ type: 'ready' }), 0);
+          },
+          onDidReceiveMessage: (handler) => {
+            messageHandler = handler;
+            return { dispose() {} };
+          },
+          postMessage: async (message) => {
+            if (message?.type === 'png') {
+              setTimeout(
+                () => messageHandler?.({ type: 'png', ok: true, dataUrl: pngDataUrl, width: 2400, height: 1800, scale: 3 }),
+                0,
+              );
+            }
+            return true;
+          },
+        };
         const panel = {
           title: '',
-          webview: { html: '', cspSource: 'vscode-resource://test' },
+          webview,
           reveal() {},
           onDidDispose: () => ({ dispose() {} }),
           dispose() {},
@@ -499,6 +647,9 @@ await test('the extension activates and drives a preview panel', async () => {
   }
 
   assert.deepEqual([...commands.keys()].sort(), [
+    'n2f.export',
+    'n2f.exportJson',
+    'n2f.exportPng',
     'n2f.exportSvg',
     'n2f.importNmap',
     'n2f.openPreview',
@@ -549,6 +700,38 @@ await test('the extension activates and drives a preview panel', async () => {
   assert.ok(imported[0].getText().includes('host: "10.0.0.10"'), 'carrying the scan');
   assert.equal(panels.length, 2, 'the open preview switches to the import');
   assert.ok(panels[1].webview.html.includes('db.lab'), 'drawing what was imported');
+
+  // The three exports, through the commands a keybinding or the palette calls.
+  editorState.text = SAMPLE;
+  await commands.get('n2f.exportSvg')();
+  const svgFile = written.at(-1);
+  assert.match(svgFile.path, /export-\d+$/, 'the save dialog chose the path');
+  assert.ok(svgFile.text.startsWith('<svg'), 'SVG writes the picture');
+
+  await commands.get('n2f.exportPng')();
+  const pngFile = written.at(-1);
+  assert.ok(pngFile.path !== svgFile.path, 'a second target');
+  assert.equal(pngFile.text, 'PNGDATA', 'PNG writes the bytes the page rasterised');
+  assert.ok(notices.some((note) => note.includes('2400 × 1800 px at 3')), 'and says how big it is');
+
+  await commands.get('n2f.exportJson')();
+  const jsonFile = written.at(-1);
+  const design = JSON.parse(jsonFile.text);
+  assert.equal(design.format, 'nmap2flowchart-design', 'JSON is the design file');
+  assert.equal(design.doc.layers.length, 1, 'holding one layer');
+  assert.equal(design.doc.nodes.length, 4);
+  assert.ok(notices.some((note) => note.includes('layer “DMZ”')), 'and names the layer');
+
+  // The picker asks which format, then runs the same commands.
+  let asked = null;
+  fake.window.showQuickPick = async (items) => {
+    asked = items.map((item) => item.label);
+    return items.find((item) => item.format === 'svg');
+  };
+  editorState.text = SAMPLE;
+  await commands.get('n2f.export')();
+  assert.deepEqual(asked, ['SVG', 'PNG', 'Design file (JSON)'], 'the picker offers all three');
+  assert.ok(written.at(-1).text.startsWith('<svg'), 'and the picked format is what lands');
 });
 
 if (failures > 0) {

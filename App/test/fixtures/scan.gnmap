@@ -1,0 +1,10 @@
+# Nmap 7.95 scan initiated Sat Nov  1 12:00:00 2025 as: nmap -sV -O --traceroute -oG - 10.0.0.0/24
+# Ports scanned: TCP(1000;1-1000) UDP(0;) SCTP(0;) PROTOCOLS(0;)
+Host: 10.0.0.1 (gw.lab.internal)	Status: Up
+Host: 10.0.0.1 (gw.lab.internal)	Ports: 22/open/tcp//ssh//OpenSSH 9.6/	Ignored State: closed (998)	OS: Linux 5.15, MikroTik RouterOS 7.1	Seq Index: 260	IP ID Seq: All zeros
+Host: 10.0.0.20 (files.lab.internal)	Status: Up
+Host: 10.0.0.20 (files.lab.internal)	Ports: 22/open/tcp//ssh//OpenSSH 9.6/, 445/open/tcp//microsoft-ds//Samba 4.19/	Ignored State: closed (998)	OS: Linux 5.15	Seq Index: 261	IP ID Seq: Incremental
+MAC Address: AA:BB:CC:00:11:22 (Acme Storage)
+Host: 10.0.0.30 ()	Status: Up
+Host: 10.0.0.30 ()	Ports: 443/open/tcp//https//nginx 1.24/	Ignored State: closed (999)
+# Nmap done at Sat Nov  1 12:01:00 2025 -- 256 IP addresses (3 hosts up) scanned in 60.00 seconds

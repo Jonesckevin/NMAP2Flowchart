@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
@@ -31,7 +31,12 @@ const MIME_TYPES = {
 };
 
 const COMPRESSIBLE = /^(?:text\/|application\/(?:javascript|json|manifest\+json)|image\/svg\+xml)/;
-const GZIP_MIN_BYTES = 1024;
+export const GZIP_MIN_BYTES = 1024;
+
+/** Whether an asset of this type is worth compressing, whoever does it. */
+export function isCompressible(contentType) {
+  return COMPRESSIBLE.test(contentType);
+}
 
 export function contentTypeFor(filePath) {
   const dot = filePath.lastIndexOf('.');
@@ -44,19 +49,54 @@ function normalizeKey(filePath) {
   return withSlash.replace(/\/{2,}/g, '/');
 }
 
+const identityOf = (entry) => {
+  if (!entry.body) entry.body = gunzipSync(entry.gzip);
+  return entry.body;
+};
+
+const gzipOf = (entry) => {
+  if (!entry.gzip) entry.gzip = gzipSync(identityOf(entry));
+  return entry.gzip;
+};
+
+/**
+ * Index the assets a server serves.
+ *
+ * An entry is either the bytes themselves (a test, a caller with a folder on disk)
+ * or `{ body, encoding, hash }` – the shape the single-file build produces, where a
+ * compressible asset is stored already gzipped so the binary carries the small
+ * bytes instead of compressing them on every cold start.
+ */
 export function createAssetStore(files) {
   const assets = new Map();
   for (const [filePath, contents] of Object.entries(files)) {
     const key = normalizeKey(filePath);
-    const body = Buffer.isBuffer(contents) ? contents : Buffer.from(contents, 'utf8');
     const contentType = contentTypeFor(key);
+    let body = null;
+    let gzip = null;
+    let digest = null;
+
+    if (Buffer.isBuffer(contents) || typeof contents === 'string') {
+      body = Buffer.isBuffer(contents) ? contents : Buffer.from(contents, 'utf8');
+    } else if (contents && typeof contents === 'object') {
+      const bytes = Buffer.isBuffer(contents.body)
+        ? contents.body
+        : Buffer.from(contents.body ?? '', 'utf8');
+      if (contents.encoding === 'gzip') gzip = bytes;
+      else body = bytes;
+      if (typeof contents.hash === 'string' && contents.hash.length > 0) digest = contents.hash;
+    } else {
+      throw new Error(`Unsupported asset entry for ${key}`);
+    }
+
+    const hash = digest ?? createHash('sha1').update(body ?? gzip).digest('base64url');
     assets.set(key, {
       body,
+      gzip,
       contentType,
-      etag: `"${createHash('sha1').update(body).digest('base64url')}"`,
-      compressible: COMPRESSIBLE.test(contentType),
+      etag: `"${hash}"`,
+      compressible: isCompressible(contentType),
       immutable: key.startsWith('/assets/'),
-      gzip: null,
     });
   }
   return assets;
@@ -64,8 +104,17 @@ export function createAssetStore(files) {
 
 export function decodeEmbeddedAssets(embedded) {
   const files = {};
-  for (const [filePath, base64] of Object.entries(embedded)) {
-    files[filePath] = Buffer.from(base64, 'base64');
+  for (const [filePath, value] of Object.entries(embedded)) {
+    if (typeof value === 'string') {
+      // Older bundles embedded the raw bytes; keep reading them.
+      files[filePath] = Buffer.from(value, 'base64');
+      continue;
+    }
+    files[filePath] = {
+      body: Buffer.from(value.body ?? '', 'base64'),
+      encoding: value.encoding === 'gzip' ? 'gzip' : 'identity',
+      ...(typeof value.hash === 'string' ? { hash: value.hash } : {}),
+    };
   }
   return files;
 }
@@ -148,9 +197,12 @@ export function createStaticHandler({ assets, healthPath = '/healthz' }) {
       return;
     }
 
-    const useGzip = entry.compressible && entry.body.length >= GZIP_MIN_BYTES && acceptsGzip(request);
-    const body = useGzip ? (entry.gzip ??= gzipSync(entry.body)) : entry.body;
-    if (useGzip) headers['Content-Encoding'] = 'gzip';
+    // A pre-gzipped asset is served as it is stored; an identity asset is
+    // compressed once on the first client that asks for it.
+    const wantsGzip =
+      entry.compressible && acceptsGzip(request) && (entry.gzip !== null || identityOf(entry).length >= GZIP_MIN_BYTES);
+    const body = wantsGzip ? gzipOf(entry) : identityOf(entry);
+    if (wantsGzip) headers['Content-Encoding'] = 'gzip';
     headers['Content-Length'] = body.length;
     if (!entry.compressible) delete headers.Vary;
 
