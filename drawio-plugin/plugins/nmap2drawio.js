@@ -38,17 +38,17 @@
   // ---------------------------------------------------------------------------
   // Geometry – mirror of App/src/graph/layout.ts
   // ---------------------------------------------------------------------------
-  var HOST_W = 216;
-  var HOST_H = 96;
-  var HOP_W = 156;
-  var HOP_H = 54;
-  var ORIGIN_W = 268;
-  var ORIGIN_H = 68;
-  var PAD = 24;
-  var HEADER_H = 44;
-  var H_GAP = 16;
-  var V_GAP = 14;
-  var SUBNET_GAP = 36;
+  var HOST_W = 240;
+  var HOST_H = 108;
+  var HOP_W = 172;
+  var HOP_H = 60;
+  var ORIGIN_W = 296;
+  var ORIGIN_H = 76;
+  var PAD = 26;
+  var HEADER_H = 48;
+  var H_GAP = 18;
+  var V_GAP = 16;
+  var SUBNET_GAP = 40;
   var MAX_ROW_W = 1760;
   var MAX_COLS = 4;
 

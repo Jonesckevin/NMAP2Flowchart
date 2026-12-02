@@ -199,11 +199,25 @@ check(`risk tiers match App/src/doc/risk.ts defaults`, () => {
   });
 });
 
-check('layout sizes match App/src/graph/layout.ts', () => {
+check('layout constants match App/src/graph/layout.ts', () => {
   const appLayout = read(appLayoutPath);
-  for (const name of ['HOST_W', 'HOST_H', 'HOP_W', 'HOP_H', 'ORIGIN_W', 'ORIGIN_H']) {
-    const match = new RegExp(`export const ${name} = (\\d+);`).exec(appLayout);
-    expect(match, `${name} is not exported from App/src/graph/layout.ts`);
+  for (const name of [
+    'HOST_W',
+    'HOST_H',
+    'HOP_W',
+    'HOP_H',
+    'ORIGIN_W',
+    'ORIGIN_H',
+    'PAD',
+    'HEADER_H',
+    'H_GAP',
+    'V_GAP',
+    'SUBNET_GAP',
+    'MAX_ROW_W',
+    'MAX_COLS',
+  ]) {
+    const match = new RegExp(`(?:export\\s+)?const ${name} = (\\d+);`).exec(appLayout);
+    expect(match, `${name} is missing from App/src/graph/layout.ts`);
     const pluginValue = Number(new RegExp(`var ${name} = (\\d+);`).exec(pluginSource)?.[1]);
     expect(
       pluginValue === Number(match[1]),
