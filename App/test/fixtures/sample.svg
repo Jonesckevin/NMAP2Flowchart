@@ -40,7 +40,7 @@
 <text x="240.6" y="283" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8" fill="#5a6a7d">DNS</text>
 <text x="38" y="302" font-family="'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" fill="#6b7a8f">4 open · Linux 5.4</text>
 <rect x="38" y="326" width="42.6" height="17" fill="rgba(240, 140, 46, 0.16)" stroke="rgba(240, 140, 46, 0.45)" stroke-width="1" rx="5"/>
-<text x="44" y="338" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#f08c2e">22 ssh</text>
+<text x="44" y="338" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#9a5f29">22 ssh</text>
 <rect x="86.6" y="326" width="22.2" height="17" fill="#eef2f7" stroke="#dde5ee" stroke-width="1" rx="5"/>
 <text x="92.6" y="338" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#334155">+3</text>
 <rect x="284" y="246" width="240" height="108" fill="#ffffff" stroke="#e5484d" stroke-width="1.6" rx="11"/>
@@ -50,7 +50,7 @@
 <circle cx="509" cy="261" r="3.4" fill="#e5484d"/>
 <text x="296" y="302" font-family="'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" fill="#6b7a8f">4 open · Linux 4.15</text>
 <rect x="296" y="326" width="42.6" height="17" fill="rgba(240, 140, 46, 0.16)" stroke="rgba(240, 140, 46, 0.45)" stroke-width="1" rx="5"/>
-<text x="302" y="338" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#f08c2e">22 ssh</text>
+<text x="302" y="338" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#9a5f29">22 ssh</text>
 <rect x="344.6" y="326" width="22.2" height="17" fill="#eef2f7" stroke="#dde5ee" stroke-width="1" rx="5"/>
 <text x="350.6" y="338" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#334155">+3</text>
 <rect x="542" y="246" width="240" height="108" fill="#ffffff" stroke="#f08c2e" stroke-width="1.6" rx="11"/>
@@ -60,9 +60,9 @@
 <circle cx="767" cy="261" r="3.4" fill="#f08c2e"/>
 <text x="554" y="302" font-family="'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" fill="#6b7a8f">2 open · Linux 5.0</text>
 <rect x="554" y="326" width="42.6" height="17" fill="rgba(240, 140, 46, 0.16)" stroke="rgba(240, 140, 46, 0.45)" stroke-width="1" rx="5"/>
-<text x="560" y="338" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#f08c2e">22 ssh</text>
+<text x="560" y="338" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#9a5f29">22 ssh</text>
 <rect x="602.6" y="326" width="68.1" height="17" fill="rgba(240, 140, 46, 0.16)" stroke="rgba(240, 140, 46, 0.45)" stroke-width="1" rx="5"/>
-<text x="608.6" y="338" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#f08c2e">2375 docker</text>
+<text x="608.6" y="338" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#9a5f29">2375 docker</text>
 <rect x="26" y="370" width="240" height="108" fill="#ffffff" stroke="#f08c2e" stroke-width="1.6" rx="11"/>
 <g transform="translate(38 381) scale(0.92)" fill="none" stroke="#f05033" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="6" r="2.2"/><circle cx="7" cy="18" r="2.2"/><circle cx="17" cy="12" r="2.2"/><path d="M7 8.2v7.6"/><path d="M9.2 6h3.4a2.2 2.2 0 0 1 2.2 2.2v1.6"/></g>
 <text x="68" y="395" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="11.5" font-weight="600" fill="#111827">10.0.0.11</text>
@@ -70,9 +70,9 @@
 <circle cx="251" cy="385" r="3.4" fill="#f08c2e"/>
 <text x="38" y="426" font-family="'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" fill="#6b7a8f">2 open · Linux 5.0</text>
 <rect x="38" y="450" width="42.6" height="17" fill="rgba(240, 140, 46, 0.16)" stroke="rgba(240, 140, 46, 0.45)" stroke-width="1" rx="5"/>
-<text x="44" y="462" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#f08c2e">22 ssh</text>
+<text x="44" y="462" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#9a5f29">22 ssh</text>
 <rect x="86.6" y="450" width="57.9" height="17" fill="rgba(240, 140, 46, 0.16)" stroke="rgba(240, 140, 46, 0.45)" stroke-width="1" rx="5"/>
-<text x="92.6" y="462" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#f08c2e">3000 http</text>
+<text x="92.6" y="462" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#9a5f29">3000 http</text>
 <rect x="284" y="370" width="240" height="108" fill="#ffffff" stroke="#e5484d" stroke-width="1.6" rx="11"/>
 <g transform="translate(296 381) scale(0.92)" fill="none" stroke="#f0a25c" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v12c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8V6"/><path d="M5 12c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8"/></g>
 <text x="326" y="395" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="11.5" font-weight="600" fill="#111827">10.0.0.20</text>
@@ -81,9 +81,9 @@
 <text x="503.4" y="407" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8" fill="#5a6a7d">DB</text>
 <text x="296" y="426" font-family="'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" fill="#6b7a8f">2 open · Linux 4.15</text>
 <rect x="296" y="450" width="42.6" height="17" fill="rgba(240, 140, 46, 0.16)" stroke="rgba(240, 140, 46, 0.45)" stroke-width="1" rx="5"/>
-<text x="302" y="462" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#f08c2e">22 ssh</text>
+<text x="302" y="462" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#9a5f29">22 ssh</text>
 <rect x="344.6" y="450" width="63" height="17" fill="rgba(229, 72, 77, 0.16)" stroke="rgba(229, 72, 77, 0.45)" stroke-width="1" rx="5"/>
-<text x="350.6" y="462" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#e5484d">3306 mysql</text>
+<text x="350.6" y="462" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#b73e43">3306 mysql</text>
 <rect x="542" y="370" width="240" height="108" fill="#ffffff" stroke="#e5484d" stroke-width="1.6" rx="11"/>
 <g transform="translate(554 381) scale(0.92)" fill="none" stroke="#f0a25c" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v12c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8V6"/><path d="M5 12c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8"/></g>
 <text x="584" y="395" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="11.5" font-weight="600" fill="#111827">10.0.0.21</text>
@@ -92,9 +92,9 @@
 <text x="761.4" y="407" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8" fill="#5a6a7d">DB</text>
 <text x="554" y="426" font-family="'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" fill="#6b7a8f">2 open</text>
 <rect x="554" y="450" width="42.6" height="17" fill="rgba(240, 140, 46, 0.16)" stroke="rgba(240, 140, 46, 0.45)" stroke-width="1" rx="5"/>
-<text x="560" y="462" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#f08c2e">22 ssh</text>
+<text x="560" y="462" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#9a5f29">22 ssh</text>
 <rect x="602.6" y="450" width="63" height="17" fill="rgba(229, 72, 77, 0.16)" stroke="rgba(229, 72, 77, 0.45)" stroke-width="1" rx="5"/>
-<text x="608.6" y="462" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#e5484d">6379 redis</text>
+<text x="608.6" y="462" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#b73e43">6379 redis</text>
 <rect x="26" y="494" width="240" height="108" fill="#ffffff" stroke="#e3c53d" stroke-width="1.6" rx="11"/>
 <g transform="translate(38 505) scale(0.92)" fill="none" stroke="#b9a3ff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8V4h10v4"/><rect x="4" y="8" width="16" height="7" rx="2"/><path d="M7 15h10v5H7z"/></g>
 <text x="68" y="519" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="11.5" font-weight="600" fill="#111827">10.0.0.30</text>
@@ -102,7 +102,7 @@
 <circle cx="251" cy="509" r="3.4" fill="#e3c53d"/>
 <text x="38" y="550" font-family="'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" fill="#6b7a8f">4 open · Brother printer</text>
 <rect x="38" y="574" width="47.7" height="17" fill="rgba(227, 197, 61, 0.16)" stroke="rgba(227, 197, 61, 0.45)" stroke-width="1" rx="5"/>
-<text x="44" y="586" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#e3c53d">80 http</text>
+<text x="44" y="586" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#7d712f">80 http</text>
 <rect x="91.7" y="574" width="22.2" height="17" fill="#eef2f7" stroke="#dde5ee" stroke-width="1" rx="5"/>
 <text x="97.7" y="586" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#334155">+3</text>
 <rect x="284" y="494" width="240" height="108" fill="#ffffff" stroke="#e5484d" stroke-width="1.6" rx="11"/>
@@ -112,7 +112,7 @@
 <circle cx="509" cy="509" r="3.4" fill="#e5484d"/>
 <text x="296" y="550" font-family="'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" fill="#6b7a8f">3 open · Microsoft Windows</text>
 <rect x="296" y="574" width="57.9" height="17" fill="rgba(229, 72, 77, 0.16)" stroke="rgba(229, 72, 77, 0.45)" stroke-width="1" rx="5"/>
-<text x="302" y="586" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#e5484d">135 msrpc</text>
+<text x="302" y="586" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#b73e43">135 msrpc</text>
 <rect x="359.9" y="574" width="22.2" height="17" fill="#eef2f7" stroke="#dde5ee" stroke-width="1" rx="5"/>
 <text x="365.9" y="586" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#334155">+2</text>
 <rect x="542" y="494" width="240" height="108" fill="#ffffff" stroke="#e5484d" stroke-width="1.6" rx="11"/>
@@ -122,7 +122,7 @@
 <circle cx="767" cy="509" r="3.4" fill="#e5484d"/>
 <text x="554" y="550" font-family="'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" fill="#6b7a8f">2 open · embedded Linux</text>
 <rect x="554" y="574" width="57.9" height="17" fill="rgba(229, 72, 77, 0.16)" stroke="rgba(229, 72, 77, 0.45)" stroke-width="1" rx="5"/>
-<text x="560" y="586" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#e5484d">23 telnet</text>
+<text x="560" y="586" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#b73e43">23 telnet</text>
 <rect x="617.9" y="574" width="52.8" height="17" fill="#eef2f7" stroke="#dde5ee" stroke-width="1" rx="5"/>
 <text x="623.9" y="586" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#334155">554 rtsp</text>
 <rect x="874" y="246" width="240" height="108" fill="#ffffff" stroke="#f08c2e" stroke-width="1.6" rx="11"/>
@@ -132,9 +132,9 @@
 <circle cx="1099" cy="261" r="3.4" fill="#f08c2e"/>
 <text x="886" y="302" font-family="'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" fill="#6b7a8f">2 open</text>
 <rect x="886" y="326" width="42.6" height="17" fill="rgba(240, 140, 46, 0.16)" stroke="rgba(240, 140, 46, 0.45)" stroke-width="1" rx="5"/>
-<text x="892" y="338" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#f08c2e">22 ssh</text>
+<text x="892" y="338" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#9a5f29">22 ssh</text>
 <rect x="934.6" y="326" width="78.3" height="17" fill="rgba(240, 140, 46, 0.16)" stroke="rgba(240, 140, 46, 0.45)" stroke-width="1" rx="5"/>
-<text x="940.6" y="338" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#f08c2e">8443 ssl/http</text>
+<text x="940.6" y="338" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#9a5f29">8443 ssl/http</text>
 <rect x="1132" y="246" width="240" height="108" fill="#ffffff" stroke="#e3c53d" stroke-width="1.6" rx="11"/>
 <g transform="translate(1144 257) scale(0.92)" fill="none" stroke="#6ee7b7" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.2-3 7.4-7 9-4-1.6-7-4.8-7-9V6l7-3Z"/><path d="m9 12 2 2 4-4"/></g>
 <text x="1174" y="271" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="11.5" font-weight="600" fill="#111827">10.10.20.14</text>
@@ -143,7 +143,7 @@
 <text x="1346.6" y="283" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8" fill="#5a6a7d">VPN</text>
 <text x="1144" y="302" font-family="'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" fill="#6b7a8f">2 open</text>
 <rect x="1144" y="326" width="73.2" height="17" fill="rgba(227, 197, 61, 0.16)" stroke="rgba(227, 197, 61, 0.45)" stroke-width="1" rx="5"/>
-<text x="1150" y="338" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#e3c53d">443 ssl/http</text>
+<text x="1150" y="338" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#7d712f">443 ssl/http</text>
 <rect x="1223.2" y="326" width="73.2" height="17" fill="#eef2f7" stroke="#dde5ee" stroke-width="1" rx="5"/>
 <text x="1229.2" y="338" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#334155">1194 openvpn</text>
 <rect x="874" y="370" width="240" height="108" fill="#ffffff" stroke="#f08c2e" stroke-width="1.6" rx="11"/>
@@ -153,8 +153,8 @@
 <circle cx="1099" cy="385" r="3.4" fill="#f08c2e"/>
 <text x="886" y="426" font-family="'Inter', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" fill="#6b7a8f">2 open · Linux 5.15</text>
 <rect x="886" y="450" width="42.6" height="17" fill="rgba(240, 140, 46, 0.16)" stroke="rgba(240, 140, 46, 0.45)" stroke-width="1" rx="5"/>
-<text x="892" y="462" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#f08c2e">22 ssh</text>
+<text x="892" y="462" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#9a5f29">22 ssh</text>
 <rect x="934.6" y="450" width="57.9" height="17" fill="rgba(240, 140, 46, 0.16)" stroke="rgba(240, 140, 46, 0.45)" stroke-width="1" rx="5"/>
-<text x="940.6" y="462" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#f08c2e">8080 http</text>
+<text x="940.6" y="462" font-family="'JetBrains Mono', Consolas, 'Courier New', monospace" font-size="8.5" fill="#9a5f29">8080 http</text>
 </g>
 </svg>

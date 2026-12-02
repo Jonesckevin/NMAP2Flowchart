@@ -13,7 +13,7 @@ import { buildScene, type Scene, type SceneBox, type SceneNode } from '../graph/
 import { HOP_H } from '../graph/layout';
 import { iconById } from '../icons/registry';
 import { basicSymbolSize, sectionIconTop, sectionTitleBaseline, sectionTitleSize, nodeTitleSize, titleDetail } from '../doc/measure';
-import { alphaOf, frameFill, inkOn, takesInk } from '../doc/paint';
+import { alphaOf, frameFill, inkOn, mixHex, readableColor, takesInk } from '../doc/paint';
 import { openPorts } from '../model/types';
 import { virtualPlatformOf } from '../model/device';
 import { hexToRgba, levelForPort, type RiskPolicy } from '../doc/risk';
@@ -889,13 +889,20 @@ export function toSvg(
       ].filter((flag): flag is string => Boolean(flag));
       if (flags.length > 0) {
         const label = flags.join(' · ');
+        const flagBackground = !showNodeChrome
+          ? ink.page
+          : paint.opacity === undefined
+            ? paint.fill
+            : mixHex(ink.card, paint.fill, paint.opacity);
         body.push(
           text({
             x: round(b.x + b.w - 11 - textWidth(label, 8, true)),
             y: b.y + 37,
             text: label,
             size: 8,
-            color: item.worstVuln ? vulnColor(item.worstVuln.severity) : paint.sub,
+            color: item.worstVuln
+              ? readableColor(vulnColor(item.worstVuln.severity), flagBackground)
+              : paint.sub,
             mono: true,
           }),
         );
@@ -927,7 +934,11 @@ export function toSvg(
             y: chipY + 12,
             text: label,
             size: 8.5,
-            color:             color ?? (showNodeChrome && node.fill ? paint.title : ink.badgeText),
+            color: color
+              ? readableColor(color, mixHex(ink.card, color, 0.16))
+              : showNodeChrome && node.fill
+                ? paint.title
+                : ink.badgeText,
             mono: true,
           }),
         );

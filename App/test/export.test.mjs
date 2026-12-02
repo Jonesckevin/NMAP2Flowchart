@@ -11,6 +11,7 @@ import { addLink } from '../src/doc/operations';
 import { parseNmapXml } from '../src/nmap/parseNmapXml';
 import { defaultRiskPolicy, nodeRisk, riskSummary } from '../src/doc/risk';
 import { nodeTitle } from '../src/doc/types';
+import { mixHex, readableColor } from '../src/doc/paint';
 import { SAMPLE_FILE_NAME, SAMPLE_SCAN_XML } from '../src/data/sampleScan';
 import { fixture, updateGoldens } from './helpers.mjs';
 import { iconById } from '../src/icons/registry';
@@ -85,6 +86,17 @@ test('exports follow the resolved risk policy', () => {
   const nothing = toSvg(doc, { version: 1, levels: [] });
   assert.notEqual(nothing.svg, svg.svg, 'a policy with no levels must not be flagged in the picture');
   assert.equal(toMermaid(doc, { version: 1, levels: [] }).includes('risk_critical'), false);
+});
+
+test('risk port labels keep their level hue with readable ink in both themes', () => {
+  const host = doc.nodes.find((node) => node.kind === 'host' && nodeRisk(node.host, policy));
+  assert.ok(host);
+  const risk = nodeRisk(host.host, policy);
+  const lightInk = readableColor(risk.color, mixHex('#ffffff', risk.color, 0.16));
+  const darkInk = readableColor(risk.color, mixHex('#161f2a', risk.color, 0.16));
+
+  assert.ok(toSvg(doc, policy, 'light').svg.includes(`fill="${lightInk}"`));
+  assert.ok(toSvg(doc, policy, 'dark').svg.includes(`fill="${darkInk}"`));
 });
 
 test('the dark theme recolours the picture without moving it', () => {

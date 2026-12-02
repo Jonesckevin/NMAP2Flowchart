@@ -54,6 +54,7 @@ import {
   isFillColor,
   luminance,
   mixHex,
+  readableColor,
   takesInk,
 } from '../src/doc/paint';
 import { buildDesignFile, readDesignFile } from '../src/doc/designFile';
@@ -333,6 +334,20 @@ test('a node background picks an ink that reads on it', () => {
   assert.equal(frameFill('#4b9fff'), 'rgba(75, 159, 255, 0.22)');
   assert.equal(frameFill('#fff', 0.5), 'rgba(255, 255, 255, 0.5)');
   assert.equal(mixHex('#4b9fff', '#ffffff', 0.78), '#d7eaff');
+});
+
+test('risk label colors keep their hue while meeting text contrast', () => {
+  const readableRed = readableColor('#e5484d', '#ffffff');
+  const contrast = (foreground, background) => {
+    const a = luminance(foreground);
+    const b = luminance(background);
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  };
+
+  assert.notEqual(readableRed, '#e5484d', 'red needs darkening on a light card');
+  assert.ok(contrast(readableRed, '#ffffff') >= 4.5);
+  assert.equal(readableColor('#e3c53d', '#0c121a'), '#e3c53d', 'a readable dark-theme hue stays unchanged');
+  assert.ok(contrast(readableColor('#132a4a', '#0c121a'), '#0c121a') >= 4.5);
 });
 
 test('a colour can be faded, and a faded fill leaves the ink to the theme', () => {

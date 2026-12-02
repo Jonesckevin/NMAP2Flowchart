@@ -75,7 +75,7 @@
 
 .tag--risk {
   border-color: rgba(255, 93, 93, 0.55);
-  color: #ff8a8a;
+  color: var(--label-ink-dark, var(--risk-color, #ff8a8a));
   background: var(--surface-1);
 }
 
@@ -1203,7 +1203,7 @@ body {
 
 .host-node__meta {
   font-size: 10.5px;
-  color: #5d6b7d;
+  color: var(--muted);
   letter-spacing: 0.02em;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1239,7 +1239,7 @@ body {
 
 .badge em {
   font-style: normal;
-  color: #5d6f84;
+  color: var(--muted);
   font-size: 9px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1248,16 +1248,15 @@ body {
 .badge--risk {
   border-color: var(--risk-color, #4a2a2f);
   background: var(--risk-soft, #1d1216);
-  color: var(--risk-color, #ff8d8d);
+  color: var(--label-ink-dark, var(--risk-color, #ff8d8d));
 }
 
 .badge--risk em {
   color: inherit;
-  opacity: 0.72;
 }
 
 .badge--more {
-  color: #68788c;
+  color: var(--muted);
 }
 
 .host-node__flags {
@@ -1375,7 +1374,7 @@ body {
 
 .section-node__count {
   font-size: 10.5px;
-  color: #607084;
+  color: var(--muted);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   white-space: nowrap;
@@ -4430,6 +4429,7 @@ select.input {
 }
 .tag--vuln {
   font-variant-numeric: tabular-nums;
+  color: var(--label-ink-dark, currentColor);
 }
 .import-preview__metadata {
   margin: 18px 0 0;
@@ -6935,18 +6935,21 @@ select.input {
 .design-toggle[aria-pressed='true'] {
   color: var(--accent);
 }
-/* Light theme: keep the tinted status pills readable on a white card. The risk
-   colour arrives as an inline custom property, so it is mixed towards ink rather
-   than replaced – the hue still says which level it is. */
+/* Keep the risk hue on each pill and use the precomputed light-theme ink that
+   meets the text contrast target. */
 [data-theme='light'] .badge--risk {
-  color: color-mix(in srgb, var(--risk-color, #b45309) 58%, #16202c);
+  color: var(--label-ink-light, var(--risk-color, #b45309));
   background: color-mix(in srgb, var(--risk-color, #b45309) 14%, #ffffff);
   border-color: color-mix(in srgb, var(--risk-color, #b45309) 42%, transparent);
 }
 
 [data-theme='light'] .tag--risk {
-  color: #b0343c;
+  color: var(--label-ink-light, var(--risk-color, #b0343c));
   background: #fff5f5;
+}
+
+[data-theme='light'] .tag--vuln {
+  color: var(--label-ink-light, currentColor);
 }
 
 [data-theme='light'] .tag--stale {

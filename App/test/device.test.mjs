@@ -7,9 +7,11 @@ import { defaultRiskPolicy } from '../src/doc/risk';
 import { toDrawio } from '../src/export/drawio';
 import { toMermaid } from '../src/export/mermaid';
 import { toSvg } from '../src/export/svg';
+import { readableColor } from '../src/doc/paint';
 import { detectIcon } from '../src/icons/detect';
 import { iconById, iconEmoji } from '../src/icons/registry';
 import { classifyHost, routedIcon, withHopEvidence } from '../src/model/device';
+import { vulnColor } from '../src/model/vulns';
 import { parseNmapXml } from '../src/nmap/parseNmapXml';
 
 /**
@@ -613,6 +615,8 @@ test('a design file keeps findings and the exporters show them', () => {
 
   const svg = toSvg(doc, defaultRiskPolicy()).svg;
   assert.match(svg, /CVE 1/);
+  const vulnLabel = svg.match(/<text[^>]*fill="([^"]+)"[^>]*>CVE 1<\/text>/);
+  assert.equal(vulnLabel?.[1], readableColor(vulnColor('critical'), '#ffffff'));
   assert.match(toMermaid(doc, defaultRiskPolicy()), /⚠ 1/);
   assert.match(toDrawio(doc, defaultRiskPolicy()), /1 CVE/);
 });

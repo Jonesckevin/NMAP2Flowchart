@@ -3,7 +3,7 @@ import { Handle, NodeResizer, Position, type NodeProps, useUpdateNodeInternals }
 import type { AppNode } from '../graph/buildRfGraph';
 import { discoveryOnly, openPorts } from '../model/types';
 import { hexToRgba } from '../doc/risk';
-import { colorWithAlpha, inkOn, takesInk } from '../doc/paint';
+import { colorWithAlpha, inkOn, mixHex, readableColor, takesInk } from '../doc/paint';
 import { NodeIcon } from '../icons/NodeIcon';
 import { nodeSubtitle, nodeTitle, type DiagramDesign } from '../doc/types';
 import { basicSymbolSize, nodeTitleSize, sectionHeaderHeight, sectionTitleSize, titleDetail } from '../doc/measure';
@@ -12,6 +12,13 @@ import { DEVICE_ROLE_LABELS, DEVICE_ROLE_TAGS, HIGH_VALUE_ROLES, virtualPlatform
 import { vulnColor } from '../model/vulns';
 
 const MAX_BADGES = 2;
+
+function readableLabelVars(color: string): Record<string, string> {
+  return {
+    '--label-ink-dark': readableColor(color, mixHex('#0c121a', color, 0.12)),
+    '--label-ink-light': readableColor(color, mixHex('#f8fafc', color, 0.12)),
+  };
+}
 
 /**
  * What a node's chosen colours contribute to its rendering: the accent and the
@@ -266,6 +273,7 @@ export const HostNode = memo(function HostNode({ data, selected }: NodeProps<App
             ? {
                 '--risk-color': risk.color,
                 '--risk-soft': hexToRgba(risk.color, 0.18),
+                ...readableLabelVars(risk.color),
               }
             : {}),
         } as React.CSSProperties
@@ -326,7 +334,12 @@ export const HostNode = memo(function HostNode({ data, selected }: NodeProps<App
                 .slice(0, 4)
                 .map((vuln) => `${vuln.id}${vuln.cvss !== undefined ? ` (${vuln.cvss})` : ''}`)
                 .join(' · ')}
-              style={{ borderColor: hexToRgba(vulnColor(worst.severity), 0.55), color: vulnColor(worst.severity) }}
+              style={
+                {
+                  borderColor: hexToRgba(vulnColor(worst.severity), 0.55),
+                  ...readableLabelVars(vulnColor(worst.severity)),
+                } as React.CSSProperties
+              }
             >
               CVE<b>{vulns.length}</b>
             </span>
@@ -335,7 +348,7 @@ export const HostNode = memo(function HostNode({ data, selected }: NodeProps<App
             <span
               className="tag tag--risk"
               title={`${risk.label} · ${risk.tooltip}`}
-              style={{ borderColor: hexToRgba(risk.color, 0.55), color: risk.color }}
+              style={{ borderColor: hexToRgba(risk.color, 0.55) }}
             >
               {risk.label.toLowerCase()}
               <b>{risk.ports.length}</b>
@@ -355,7 +368,11 @@ export const HostNode = memo(function HostNode({ data, selected }: NodeProps<App
                 className={`badge${badge ? ' badge--risk' : ''}`}
                 style={
                   badge
-                    ? { borderColor: hexToRgba(badge.color, 0.45), color: badge.color, background: hexToRgba(badge.color, 0.12) }
+                    ? ({
+                        borderColor: hexToRgba(badge.color, 0.45),
+                        background: hexToRgba(badge.color, 0.12),
+                        ...readableLabelVars(badge.color),
+                      } as React.CSSProperties)
                     : undefined
                 }
                 title={badge ? `${badge.label} port` : undefined}

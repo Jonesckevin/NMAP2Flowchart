@@ -57,6 +57,31 @@ export function inkOn(fill: string): string {
 }
 
 /**
+ * Keep a label's colour meaning while moving its ink just far enough toward a
+ * contrasting foreground to meet the target on its background.
+ */
+export function readableColor(color: string, background: string, minimum = 4.5): string {
+  const backgroundLuminance = luminance(background);
+  if (contrast(luminance(color), backgroundLuminance) >= minimum) return color;
+
+  const candidates = [INK_ON_LIGHT, INK_ON_DARK]
+    .filter((ink) => contrast(luminance(ink), backgroundLuminance) >= minimum)
+    .map((ink) => {
+      let low = 0;
+      let high = 1;
+      for (let step = 0; step < 16; step += 1) {
+        const amount = (low + high) / 2;
+        if (contrast(luminance(mixHex(color, ink, amount)), backgroundLuminance) >= minimum) high = amount;
+        else low = amount;
+      }
+      return { amount: high, color: mixHex(color, ink, high) };
+    })
+    .sort((a, b) => a.amount - b.amount);
+
+  return candidates[0]?.color ?? inkOn(background);
+}
+
+/**
  * The fill a *section* frame paints with: the colour at a fraction, so the cards and
  * nested frames inside it stay readable and the canvas grid still shows through.
  */
