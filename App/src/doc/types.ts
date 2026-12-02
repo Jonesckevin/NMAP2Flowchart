@@ -28,10 +28,25 @@ export type DiagramNode = {
   subtitle?: string;
   icon?: string;
   accent?: string;
+  /** How far the accent is faded (0.1–1). Absent is a solid edge. */
+  accentAlpha?: number;
+  /**
+   * A background colour for this node, `#rrggbb`. Absent means the design's own
+   * surface; set, it paints the card (or tints a frame) and the text switches to a
+   * readable ink so a dark fill does not turn its own label black-on-black.
+   */
+  fill?: string;
+  /** How far that background is faded (0.1–1). Absent is a solid fill. */
+  fillAlpha?: number;
   notes?: string;
   collapsed?: boolean;
   size?: { w: number; h: number };
   manualSize?: boolean;
+  /**
+   * A section title's font size, in px. Absent is the standard header; the header
+   * band grows with the title so a big frame can still be named from across a room.
+   */
+  headerSize?: number;
   z?: number;
   host?: NmapHost;
   cidr?: string;

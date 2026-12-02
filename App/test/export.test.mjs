@@ -13,6 +13,8 @@ import { defaultRiskPolicy, nodeRisk, riskSummary } from '../src/doc/risk';
 import { nodeTitle } from '../src/doc/types';
 import { SAMPLE_FILE_NAME, SAMPLE_SCAN_XML } from '../src/data/sampleScan';
 import { fixture, updateGoldens } from './helpers.mjs';
+import { iconById } from '../src/icons/registry';
+import { NETWORK_EQUIPMENT_ICON_IDS } from '../src/icons/networkVariants';
 
 /**
  * The exporters are the part of the app with no browser to fall back on: the
@@ -22,6 +24,18 @@ import { fixture, updateGoldens } from './helpers.mjs';
  */
 const doc = createDocFromScan(parseNmapXml(SAMPLE_SCAN_XML, SAMPLE_FILE_NAME));
 const policy = defaultRiskPolicy();
+
+function hasFilledFace(node) {
+  if (Array.isArray(node)) return node.some(hasFilledFace);
+  if (!node || typeof node !== 'object') return false;
+  if (
+    (node.type === 'polygon' || node.type === 'ellipse') &&
+    typeof node.props?.fill === 'string'
+  ) {
+    return true;
+  }
+  return hasFilledFace(node.props?.children);
+}
 
 async function golden(name, actual) {
   const file = fixture(name);
@@ -90,6 +104,46 @@ test('the dark theme recolours the picture without moving it', () => {
     );
   }
   assert.equal(toSvg(doc, policy, 'light').svg, svg.svg, 'light stays the default');
+});
+
+test('picture exports can hide node chrome without removing node data', () => {
+  for (const design of ['detailed', 'basic']) {
+    const withChrome = toSvg(doc, policy, 'light', design).svg;
+    const withoutChrome = toSvg(doc, policy, 'light', design, false).svg;
+    const shapeCount = (output) => (output.match(/<rect\b/g) ?? []).length;
+
+    assert.ok(withoutChrome.includes('10.0.0.40'), `${design} keeps host data`);
+    assert.ok(withoutChrome.includes('10.0.0.0/24'), `${design} keeps section labels`);
+    assert.ok(shapeCount(withoutChrome) < shapeCount(withChrome), `${design} omits node surfaces`);
+  }
+});
+
+test('a frame keeps its outline when the cards go borderless', () => {
+  // A section frame is the grouping, not a card surface: the detailed picture draws it
+  // as a dashed rect and the basic one as an unfilled rect, and both survive the switch.
+  const signatures = { detailed: /stroke-dasharray="7 6"/g, basic: /<rect[^>]*fill="none"[^>]*stroke="#/g };
+  for (const design of ['detailed', 'basic']) {
+    const withChrome = toSvg(doc, policy, 'light', design).svg;
+    const withoutChrome = toSvg(doc, policy, 'light', design, false).svg;
+    const frames = (output) => (output.match(signatures[design]) ?? []).length;
+
+    assert.ok(frames(withChrome) > 0, `${design} draws section frames`);
+    assert.equal(frames(withoutChrome), frames(withChrome), `${design} keeps every section frame in the borderless picture`);
+  }
+});
+
+test('borderless picture connections attach to visible node content', () => {
+  for (const design of ['detailed', 'basic']) {
+    const withChrome = toSvg(doc, policy, 'light', design, true).svg;
+    const withoutChrome = toSvg(doc, policy, 'light', design, false).svg;
+    const firstRoute = (output) => output.match(/<path d="M ([\d.-]+) ([\d.-]+)[^"]*" fill="none" stroke="#8ba1b8"/);
+
+    assert.notDeepEqual(
+      firstRoute(withoutChrome)?.slice(1),
+      firstRoute(withChrome)?.slice(1),
+      `${design} connection endpoints move with the visible content`,
+    );
+  }
 });
 
 test('a hidden layer and a focused layer change what the picture holds', () => {
@@ -429,6 +483,200 @@ test('the basic design draws the same diagram with less on it', () => {
   const dark = toSvg(doc, policy, 'dark', 'basic');
   assert.ok(dark.svg.includes('fill="#0b1118"'), 'the basic design follows the dark palette');
   assert.equal(dark.width, basic.width);
+});
+
+test('networking icons use familiar symbols in both designs', () => {
+  const host = {
+    id: 'host:10.0.0.2',
+    kind: 'host',
+    layerId: 'layer:main',
+    position: { x: 40, y: 40 },
+    host: { id: 'h2', ip: '10.0.0.2', hostnames: [], status: 'up', os: [], ports: [], scripts: [], hops: [] },
+  };
+  const signatures = {
+    router: ['<circle cx="12" cy="12" r="10"/>', 'M12 12V5.5M9.8 7.7 12 5.5l2.2 2.2'],
+    switch: ['<rect x="3" y="5" width="18" height="14" rx="2"/>', 'M6 9h12m-2.5-2.5L18 9l-2.5 2.5'],
+    hub: ['<circle cx="12" cy="12" r="3"/>', 'M12 9V4.5M12 15v4.5M9 12H4.5M15 12h4.5'],
+    tap: ['<rect x="7" y="8" width="10" height="8" rx="1.5"/>', 'M2.5 10h4.5m10 0h4.5M2.5 14h4.5m10 0h4.5'],
+    'span-port': ['<rect x="3" y="8" width="18" height="11" rx="2"/>', 'M11 8V4h6m-2.5-2.5L17 4l-2.5 2.5'],
+  };
+
+  for (const [id, signatureParts] of Object.entries(signatures)) {
+    const mini = { ...doc, nodes: [{ ...host, icon: id }], edges: [] };
+    for (const design of ['basic', 'detailed']) {
+      const output = toSvg(mini, policy, 'light', design).svg;
+      for (const signature of signatureParts) {
+        assert.ok(output.includes(signature), `${id} renders its symbol in ${design} view`);
+      }
+    }
+  }
+});
+
+test('network 3D variants draw shaded device faces instead of offset shadows', () => {
+  const host = {
+    id: 'host:10.0.0.2',
+    kind: 'host',
+    layerId: 'layer:main',
+    position: { x: 40, y: 40 },
+    host: { id: 'h2', ip: '10.0.0.2', hostnames: [], status: 'up', os: [], ports: [], scripts: [], hops: [] },
+  };
+
+  for (const id of NETWORK_EQUIPMENT_ICON_IDS) {
+    const flat = iconById(id);
+    const raised = iconById(`${id}-3d`);
+    assert.equal(flat.style, undefined, `${id} stays flat`);
+    assert.equal(raised.style, '3d', `${id} has a 3D variant`);
+    assert.notEqual(raised.glyph, flat.glyph, `${id} has dedicated 3D geometry`);
+    assert.equal(raised.glyph.type, 'svg', `${raised.id} wraps its geometry in a canvas SVG`);
+    assert.ok(hasFilledFace(raised.glyph.props.children), `${raised.id} draws shaded faces on the canvas`);
+    const diagram = { ...doc, nodes: [{ ...host, icon: raised.id }], edges: [] };
+    for (const design of ['basic', 'detailed']) {
+      const output = toSvg(diagram, policy, 'light', design).svg;
+      assert.match(output, /<(?:polygon|ellipse)[^>]+fill="#[0-9a-f]{6}"/, `${raised.id} has a filled 3D face in ${design}`);
+      assert.doesNotMatch(output, /translate\(1\.5 1\.8\)/, `${raised.id} is drawn as geometry, not a shadow in ${design}`);
+      // The symbol is projected onto the device face, so the export has to keep the
+      // same projection group the canvas draws or the picture drifts from the screen.
+      assert.match(
+        output,
+        /transform="matrix\(/,
+        `${raised.id} keeps its projected symbol in ${design}`,
+      );
+    }
+  }
+});
+
+test('a section title size reaches the picture and its header band', () => {
+  const section = doc.nodes.find((node) => node.kind === 'section');
+  const wide = { ...doc, nodes: doc.nodes.map((node) => (node.id === section.id ? { ...node, headerSize: 26 } : node)) };
+  const basic = toSvg(wide, policy, 'light', 'basic').svg;
+  assert.ok(basic.includes('font-size="26"'), 'the title is drawn at the chosen size');
+  assert.ok(toSvg(doc, policy, 'light', 'basic').svg.includes('font-size="13"'), 'the standard header stays 13');
+
+  const detailed = toSvg(wide, policy, 'light', 'detailed').svg;
+  assert.ok(detailed.includes('font-size="26"'), 'the detailed design follows the same header size');
+});
+
+test('a card title size reaches the picture, and the detail makes room', () => {
+  const host = doc.nodes.find((node) => node.kind === 'host');
+  const sized = { ...doc, nodes: doc.nodes.map((node) => (node.id === host.id ? { ...node, headerSize: 26 } : node)) };
+
+  for (const design of ['detailed', 'basic']) {
+    const svg = toSvg(sized, policy, 'light', design).svg;
+    assert.ok(svg.includes(`font-size="26"`), `${design} draws the card title at the chosen size`);
+    // The compact card drops the port chips and the second line rather than clipping them.
+    const address = nodeTitle(host);
+    assert.ok(svg.includes(address), `${design} keeps the address`);
+  }
+
+  // At the standard size the same card still shows its second line; at 26 px it gives way.
+  const plain = toSvg(doc, policy, 'light', 'basic').svg;
+  assert.ok(plain.includes('gw.lab.internal'), 'the standard card keeps its second line');
+  assert.equal(
+    toSvg(
+      {
+        ...doc,
+        nodes: doc.nodes.map((node) =>
+          node.host?.hostnames.includes('gw.lab.internal') ? { ...node, headerSize: 26 } : node,
+        ),
+      },
+      policy,
+      'light',
+      'basic',
+    ).svg.includes('gw.lab.internal'),
+    false,
+    'a big title takes the second line',
+  );
+
+  // draw.io only overrides its own typography when the document states a size.
+  const cell = toDrawio(sized, policy).split('\n').find((line) => line.includes(`c_${host.id.replace(/[^0-9a-zA-Z]+/g, '_')}`));
+  assert.ok(cell && cell.includes('fontSize=26'), 'the draw.io cell carries the size');
+  const plainCell = toDrawio(doc, policy).split('\n').find((line) => line.includes(`c_${host.id.replace(/[^0-9a-zA-Z]+/g, '_')}`));
+  assert.ok(plainCell && plainCell.includes('fontSize=11'), 'an unstyled card keeps the cell style');
+});
+
+test('a background colour paints the card and picks a readable ink', () => {
+  const host = doc.nodes.find((node) => node.kind === 'host');
+  const dark = { ...host, fill: '#132a4a' };
+  const light = { ...host, fill: '#f2d64b' };
+  const withFill = (node) => ({ ...doc, nodes: doc.nodes.map((item) => (item.id === host.id ? node : item)) });
+
+  const darkSvg = toSvg(withFill(dark), policy, 'light', 'detailed').svg;
+  assert.ok(darkSvg.includes('fill="#132a4a"'), 'the chosen colour is the card fill');
+  assert.ok(darkSvg.includes('#f6f9fc'), 'white ink on a dark fill');
+
+  const lightSvg = toSvg(withFill(light), policy, 'light', 'basic').svg;
+  assert.ok(lightSvg.includes('fill="#f2d64b"'), 'the basic design paints it too');
+  assert.ok(lightSvg.includes('#101820'), 'dark ink on a pale fill');
+
+  // A section fill is a wash, so the cards inside it stay readable.
+  const section = doc.nodes.find((node) => node.kind === 'section');
+  const frame = { ...doc, nodes: doc.nodes.map((item) => (item.id === section.id ? { ...item, fill: '#4b9fff' } : item)) };
+  assert.match(toSvg(frame, policy, 'light', 'detailed').svg, /fill="rgba\(75, 159, 255, 0\.22\)"/);
+
+  // draw.io takes the colour as a solid fill and the ink as its font colour.
+  const cell = toDrawio(withFill(dark), policy)
+    .split('\n')
+    .find((line) => line.includes(`c_${host.id.replace(/[^0-9a-zA-Z]+/g, '_')}`));
+  assert.ok(cell && cell.includes('fillColor=#132a4a'), 'the draw.io cell is filled');
+  assert.ok(cell && cell.includes('fontColor=#f6f9fc'), 'and its text follows');
+});
+
+test('the basic map paints the card icon, not the device class colour', () => {
+  const basic = toSvg(doc, policy, 'light', 'basic').svg;
+  const docker = doc.nodes.find((node) => node.kind === 'host' && node.icon === 'docker');
+  const dockerIcon = iconById(docker.icon);
+  const dockerMarkup = `<path d="${dockerIcon.logo}" fill="${dockerIcon.color}"/>`;
+  assert.ok(basic.includes(dockerMarkup), 'the sample keeps its selected Docker logo in basic view');
+
+  const detailed = toSvg(doc, policy, 'light', 'detailed').svg;
+  assert.ok(detailed.includes(dockerMarkup), 'the same selected Docker logo appears in detailed view');
+});
+
+test('a faded colour keeps its hue on every surface', () => {  const host = doc.nodes.find((node) => node.kind === 'host');
+  const withNode = (node) => ({ ...doc, nodes: doc.nodes.map((item) => (item.id === host.id ? node : item)) });
+
+  // The SVG carries the alpha as an opacitiy, so the page and the grid show through.
+  const faded = toSvg(withNode({ ...host, fill: '#132a4a', fillAlpha: 0.5 }), policy, 'light', 'detailed').svg;
+  assert.match(faded, /fill="#132a4a" fill-opacity="0\.5"/);
+  assert.equal(faded.includes('#f6f9fc'), false, 'a faded fill leaves the ink to the theme');
+
+  // A solid fill still writes no opacity at all, which is what keeps the goldens stable.
+  const solid = toSvg(withNode({ ...host, fill: '#132a4a' }), policy, 'light', 'detailed').svg;
+  assert.equal(solid.includes('fill-opacity'), false);
+
+  // An accent can be faded too: on a card the risk colour owns the edge, so the accent
+  // is drawn as its stripe – and a note keeps its accent as the edge.
+  const accent = toSvg(withNode({ ...host, accent: '#4b9fff', accentAlpha: 0.4 }), policy, 'light', 'detailed').svg;
+  assert.match(accent, /fill="#4b9fff" fill-opacity="0\.4"/, 'the faded accent stripe');
+  const noted = {
+    ...doc,
+    nodes: [
+      ...doc.nodes,
+      {
+        id: 'note:faded',
+        kind: 'note',
+        layerId: doc.layers[0].id,
+        position: { x: 900, y: 520 },
+        label: 'faded',
+        accent: '#4b9fff',
+        accentAlpha: 0.4,
+      },
+    ],
+  };
+  assert.match(toSvg(noted, policy, 'light', 'detailed').svg, /stroke="#4b9fff" stroke-width="1" stroke-opacity="0\.4"/);
+  const section = doc.nodes.find((node) => node.kind === 'section');
+  const frame = {
+    ...doc,
+    nodes: doc.nodes.map((item) => (item.id === section.id ? { ...item, fill: '#4b9fff', fillAlpha: 0.5 } : item)),
+  };
+  assert.match(toSvg(frame, policy, 'light', 'detailed').svg, /fill="rgba\(75, 159, 255, 0\.11\)"/);
+
+  // draw.io has no alpha in a cell style, so the colour is pre-blended toward the page.
+  const cell = toDrawio(withNode({ ...host, fill: '#132a4a', fillAlpha: 0.5 }), policy)
+    .split('\n')
+    .find((line) => line.includes(`c_${host.id.replace(/[^0-9a-zA-Z]+/g, '_')}`));
+  assert.ok(cell && cell.includes('fillColor=#8995a5'), 'half-faded navy on a white page');
+  assert.ok(cell && cell.includes('fontColor=#111827'), 'a faded fill keeps the dark page ink');
 });
 
 test('nested frames are drawn once, outer first, in every picture export', () => {

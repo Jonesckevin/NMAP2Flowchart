@@ -8,7 +8,7 @@ import {
   ORIGIN_H,
   ORIGIN_W,
 } from '../graph/layout';
-import { SECTION_HEADER, SECTION_MIN_H, SECTION_MIN_W, SECTION_PAD } from '../doc/measure';
+import { SECTION_MIN_H, SECTION_MIN_W, SECTION_PAD, sectionHeaderHeight } from '../doc/measure';
 import type { CodeItem, CodeModel, FlowDirection } from './dsl';
 
 /**
@@ -49,6 +49,13 @@ function parseSize(value: string | undefined): Size | null {
   const h = Number(match[2]);
   if (!(w > 0) || !(h > 0)) return null;
   return { w, h };
+}
+
+/** `header: 26` on a subgraph names the title size, in px. */
+function headerSizeOf(value: string | undefined): number | undefined {
+  if (!value) return undefined;
+  const size = Number(value);
+  return Number.isFinite(size) ? size : undefined;
 }
 
 function baseSize(item: CodeItem): Size {
@@ -206,13 +213,14 @@ export function layoutCode(model: CodeModel): CodeLayout {
     const arranged = arrange(keys, sizes, edges, direction);
 
     let right = SECTION_PAD;
-    let bottom = SECTION_HEADER + 12;
+    const header = sectionHeaderHeight({ headerSize: headerSizeOf(section.attrs.header) });
+    let bottom = header + 12;
     for (const key of keys) {
       const itemSize = sizes.get(key) ?? baseSize(byRef.get(key)!);
       sizes.set(key, itemSize);
       const point = arranged.pos.get(key)!;
       const x = point.x + SECTION_PAD;
-      const y = point.y + SECTION_HEADER + SECTION_PAD;
+      const y = point.y + header + SECTION_PAD;
       placed.set(key, { ref: key, parent: sectionRef, x, y, w: itemSize.w, h: itemSize.h });
       right = Math.max(right, x + itemSize.w + SECTION_PAD);
       bottom = Math.max(bottom, y + itemSize.h + SECTION_PAD);

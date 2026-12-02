@@ -866,6 +866,11 @@ export function CodePanel({ doc, layer, layerId, onApply, onClose }: CodePanelPr
             Ctrl+Z (Ctrl+Shift+Z redoes), Find is Ctrl+F, Tab indents and Ctrl with +/− resizes the
             text.
           </p>
+          <p className="code-panel__help-note">
+            <code>header: 26</code> gives any node a bigger title (12–48 px); a section's header band grows
+            with it, and a card lets its chips and second line make room – so a big map is readable from
+            across a room.
+          </p>
         </div>
       )}
     </aside>

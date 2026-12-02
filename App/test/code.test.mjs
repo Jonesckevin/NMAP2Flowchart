@@ -10,7 +10,7 @@ import { colorAtOffset, colorsInLine, replaceColor, toHex } from '../src/code/co
 import { findMatches, nextMatchIndex, replaceAllMatches, replaceMatch } from '../src/code/find';
 import { compactCode, expandCode, reflowCode } from '../src/code/reflow';
 import { emptyDoc, createDocFromScan } from '../src/doc/docFromScan';
-import { nodeSize } from '../src/doc/measure';
+import { nodeSize, sectionHeaderHeight } from '../src/doc/measure';
 import { emptyHost } from '../src/doc/operations';
 import { MAIN_LAYER, NOTES_LAYER, nodeTitle } from '../src/doc/types';
 import { parseNmapXml } from '../src/nmap/parseNmapXml';
@@ -218,10 +218,10 @@ test('applying code replaces one layer and centres it where it was', () => {
   assert.equal(created[0].from, 'r');
   assert.equal(created[0].to, 'l');
 
-  // The old card was 216×96 at 1000,600, so its centre is 1108,648.
+  // The old card was centred at 1108,648, so the replacement lands on that centre.
   const centre = boxOf(main);
-  assert.ok(Math.abs(centre.cx - 1108) <= 2, `centred horizontally, got ${centre.cx}`);
-  assert.ok(Math.abs(centre.cy - 648) <= 2, `centred vertically, got ${centre.cy}`);
+  assert.ok(Math.abs(centre.cx - 1120) <= 2, `centred horizontally, got ${centre.cx}`);
+  assert.ok(Math.abs(centre.cy - 654) <= 2, `centred vertically, got ${centre.cy}`);
 });
 
 test('applying code with a syntax error leaves the document alone', () => {
@@ -640,6 +640,43 @@ test('the grouping prefix survives a code round trip', () => {
   assert.match(junk.error, /grouping expects a prefix/);
 });
 
+test('a grouping line reads the forms people actually type', () => {
+  // `/24` is the exporter's form; the rest are what a hand edit looks like, and none
+  // of them should be refused with a message saying the prefix is missing.
+  const forms = [
+    'grouping: /24',
+    'grouping:/24',
+    'grouping: /24;',
+    'grouping: 24',
+    'grouping: "/24"',
+    'grouping: /24 # servers',
+    'grouping: /24 (10.0.0.0/24)',
+    '  grouping: /24',
+  ];
+  for (const form of forms) {
+    const result = parseCode(`flowchart LR\n${form}\nweb["Web"] host: "10.0.0.5"\n`);
+    assert.equal(result.ok, true, `${form} → ${result.ok ? '' : result.error}`);
+    assert.deepEqual(result.model.grouping, { ipv4: 24 }, form);
+  }
+
+  // A prefix written on the line under its own directive is the same statement, not
+  // a node called “/24”.
+  for (const split of ['flowchart LR\ngrouping:\n  /24\n', 'flowchart LR\ngrouping:\n/24\nweb["W"]\n']) {
+    const result = parseCode(split);
+    assert.equal(result.ok, true, result.ok ? '' : result.error);
+    assert.deepEqual(result.model.grouping, { ipv4: 24 });
+  }
+
+  // A value with no prefix is still an error, and now says what it found.
+  const bad = parseCode('flowchart LR\ngrouping: 24x\n');
+  assert.equal(bad.ok, false);
+  assert.match(bad.error, /“24x” has none/);
+
+  // IPv6 prefixes stay reachable, and `auto` still clears rather than sets.
+  assert.deepEqual(parseCode('grouping: /64\n').model.grouping, { ipv6: 64 });
+  assert.equal(parseCode('grouping: auto\n').model.grouping, null);
+});
+
 test('a frame inside a frame survives the code round trip', () => {
   const first = applyLayerCode(
     emptyDoc(),
@@ -682,4 +719,104 @@ test('a frame inside a frame survives the code round trip', () => {
   const again = second.doc.nodes.find((node) => nodeTitle(node) === 'Floor 1');
   assert.ok(again, 'the nested frame survives a second pass');
   assert.equal(second.doc.nodes.find((node) => nodeTitle(node) === 'desk-01').parentId, again.id);
+});
+
+test('a section header size survives the code round trip', () => {
+  const first = applyLayerCode(
+    emptyDoc(),
+    MAIN_LAYER,
+    ['flowchart LR', 'subgraph site["Site A"] header: 26', '  desk["desk-01"] host: "10.0.0.11"', 'end'].join('\n'),
+  );
+  assert.equal(first.ok, true, first.ok ? '' : first.error);
+  const site = first.doc.nodes.find((node) => nodeTitle(node) === 'Site A');
+  assert.equal(site.headerSize, 26, 'the attribute sets the title size');
+  // The taller header band pushes the card down, so the title cannot cover it.
+  const desk = first.doc.nodes.find((node) => nodeTitle(node) === 'desk-01');
+  assert.ok(desk.position.y >= sectionHeaderHeight(site), 'the card sits below the grown header');
+
+  const text = docToCode(first.doc, MAIN_LAYER);
+  assert.match(text, /subgraph site\["Site A"\][^\n]*header: 26/);
+  const second = applyLayerCode(first.doc, MAIN_LAYER, text);
+  assert.equal(second.ok, true, second.ok ? '' : second.error);
+  assert.equal(second.doc.nodes.find((node) => nodeTitle(node) === 'Site A').headerSize, 26);
+});
+
+test('a card title size survives the code round trip too', () => {
+  const first = applyLayerCode(
+    emptyDoc(),
+    MAIN_LAYER,
+    ['flowchart LR', 'web["Web"] host: "10.0.0.5" header: 26', 'memo>Note] notes: "read me" header: 18'].join('\n'),
+  );
+  assert.equal(first.ok, true, first.ok ? '' : first.error);
+  assert.equal(first.doc.nodes.find((node) => nodeTitle(node) === 'Web').headerSize, 26);
+  assert.equal(first.doc.nodes.find((node) => node.kind === 'note').headerSize, 18, 'a note keeps its size');
+
+  const text = docToCode(first.doc, MAIN_LAYER);
+  assert.match(text, /web\["Web"\][^\n]*header: 26/);
+  const second = applyLayerCode(first.doc, MAIN_LAYER, text);
+  assert.equal(second.ok, true, second.ok ? '' : second.error);
+  assert.equal(second.doc.nodes.find((node) => nodeTitle(node) === 'Web').headerSize, 26);
+  assert.equal(second.doc.nodes.find((node) => node.kind === 'note').headerSize, 18);
+});
+
+test('a background colour survives the code round trip', () => {
+  const first = applyLayerCode(
+    emptyDoc(),
+    MAIN_LAYER,
+    [
+      'flowchart LR',
+      'subgraph dmz["DMZ"] fill: "#132a4a"',
+      '  web["Web"] host: "10.0.0.5" fill: "#4b9fff"',
+      'end',
+      'memo>Note] notes: "read me" fill: not-a-colour',
+    ].join('\n'),
+  );
+  assert.equal(first.ok, true, first.ok ? '' : first.error);
+  assert.equal(first.doc.nodes.find((node) => nodeTitle(node) === 'DMZ').fill, '#132a4a');
+  assert.equal(first.doc.nodes.find((node) => nodeTitle(node) === 'Web').fill, '#4b9fff');
+  assert.equal(
+    first.doc.nodes.find((node) => node.kind === 'note').fill,
+    undefined,
+    'a value that is not a colour is ignored',
+  );
+
+  const text = docToCode(first.doc, MAIN_LAYER);
+  assert.match(text, /subgraph dmz\["DMZ"\][^\n]*fill: "#132a4a"/);
+  assert.match(text, /web\["Web"\][^\n]*fill: "#4b9fff"/);
+  const second = applyLayerCode(first.doc, MAIN_LAYER, text);
+  assert.equal(second.ok, true, second.ok ? '' : second.error);
+  assert.equal(second.doc.nodes.find((node) => nodeTitle(node) === 'Web').fill, '#4b9fff');
+});
+
+test('a fade survives the code round trip beside its colour', () => {
+  const first = applyLayerCode(
+    emptyDoc(),
+    MAIN_LAYER,
+    [
+      'flowchart LR',
+      'subgraph dmz["DMZ"] fill: "#132a4a" fill-alpha: 0.5 accent: "#4b9fff" accent-alpha: 60%',
+      '  web["Web"] host: "10.0.0.5" fill: "#4b9fff" fill-alpha: 0.35',
+      'end',
+      'memo>Note] notes: "read me" fill-alpha: 0.5',
+    ].join('\n'),
+  );
+  assert.equal(first.ok, true, first.ok ? '' : first.error);
+  const frame = first.doc.nodes.find((node) => nodeTitle(node) === 'DMZ');
+  assert.equal(frame.fillAlpha, 0.5);
+  assert.equal(frame.accentAlpha, 0.6, 'a percentage is read the way the panel writes it');
+  assert.equal(first.doc.nodes.find((node) => nodeTitle(node) === 'Web').fillAlpha, 0.35);
+  assert.equal(
+    first.doc.nodes.find((node) => node.kind === 'note').fillAlpha,
+    undefined,
+    'an alpha without a colour is not kept',
+  );
+
+  // A solid colour writes no alpha at all, so the code does not grow a line per node.
+  assert.equal(docToCode(emptyDoc(), MAIN_LAYER).includes('fill-alpha'), false);
+  const text = docToCode(first.doc, MAIN_LAYER);
+  assert.match(text, /subgraph dmz\["DMZ"\][^\n]*fill: "#132a4a" fill-alpha: "0\.5"/);
+  assert.match(text, /web\["Web"\][^\n]*fill: "#4b9fff" fill-alpha: "0\.35"/);
+  const second = applyLayerCode(first.doc, MAIN_LAYER, text);
+  assert.equal(second.ok, true, second.ok ? '' : second.error);
+  assert.equal(second.doc.nodes.find((node) => nodeTitle(node) === 'Web').fillAlpha, 0.35);
 });

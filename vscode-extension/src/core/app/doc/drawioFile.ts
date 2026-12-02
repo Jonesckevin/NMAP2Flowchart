@@ -177,10 +177,25 @@ function absoluteOf(cell: Cell, byId: Map<string, Cell>): { x: number; y: number
 const cellNodeId = (cell: Cell) => `cell:${cell.id.replace(/[^0-9a-zA-Z-]+/g, '_')}`;
 const nodeId = (kind: string, value: string) => `${kind}:${value.replace(/[^0-9a-zA-Z./:]+/g, '_')}`;
 
-function accentOf(cell: Cell, defaults: string[]): string | undefined {
+/**
+ * The background a cell paints, when it is not one of the importer's own defaults.
+ * Read before the accent, so a painted card does not turn its fill into an accent too.
+ */
+function fillOf(cell: Cell, defaults: string[]): string | undefined {
+  const fill = (cell.style.get('fillColor') ?? '').toLowerCase();
+  return /^#[0-9a-f]{6}$/.test(fill) && !defaults.includes(fill) ? fill : undefined;
+}
+
+function paintOf(cell: Cell, defaults: string[]): { accent?: string; fill?: string } {
+  const fill = fillOf(cell, defaults);
+  const accent = accentOf(cell, defaults, fill === undefined);
+  return { ...(accent ? { accent } : {}), ...(fill ? { fill } : {}) };
+}
+
+function accentOf(cell: Cell, defaults: string[], allowFill = true): string | undefined {
   const stroke = (cell.style.get('strokeColor') ?? '').toLowerCase();
   const fill = (cell.style.get('fillColor') ?? '').toLowerCase();
-  for (const colour of [stroke, fill]) {
+  for (const colour of allowFill ? [stroke, fill] : [stroke]) {
     if (/^#[0-9a-f]{6}$/.test(colour) && !defaults.includes(colour)) return colour;
   }
   return undefined;
@@ -376,7 +391,7 @@ function convert(rawCells: Raw[], fileName: string): Exclude<DrawioRead, { ok: f
         ...(cidr ? { cidr } : {}),
         ...(title.title && title.title !== cidr ? { label: title.title } : {}),
         ...(title.icon ? { icon: title.icon } : {}),
-        ...(accentOf(cell, ['#b6c1d1', '#f6f8fb']) ? { accent: accentOf(cell, ['#b6c1d1', '#f6f8fb']) } : {}),
+        ...paintOf(cell, ['#b6c1d1', '#f6f8fb']),
         size: { w: Math.max(cell.w, SECTION_MIN_W), h: Math.max(cell.h, SECTION_MIN_H) },
       };
       sections.set(cell.id, { node, cell });
@@ -392,7 +407,7 @@ function convert(rawCells: Raw[], fileName: string): Exclude<DrawioRead, { ok: f
         position: absolute,
         notes: label,
         size: { w: cell.w > 0 ? cell.w : NOTE_W, h: cell.h > 0 ? cell.h : NOTE_H },
-        ...(accentOf(cell, ['#e6d9a2', '#fffbe6']) ? { accent: accentOf(cell, ['#e6d9a2', '#fffbe6']) } : {}),
+        ...paintOf(cell, ['#e6d9a2', '#fffbe6']),
       };
       byCell.set(cell.id, { node: note, cell });
       continue;
@@ -421,7 +436,7 @@ function convert(rawCells: Raw[], fileName: string): Exclude<DrawioRead, { ok: f
         depth,
         ...(subtitleLine && subtitleLine !== ip ? { subtitle: subtitleLine } : {}),
         ...(head.icon ? { icon: head.icon } : { icon: 'router' }),
-        ...(accentOf(cell, ['#b6c1d1', '#eef2f7']) ? { accent: accentOf(cell, ['#b6c1d1', '#eef2f7']) } : {}),
+        ...paintOf(cell, ['#b6c1d1', '#eef2f7']),
       };
       byCell.set(cell.id, { node, cell });
       continue;
@@ -439,7 +454,7 @@ function convert(rawCells: Raw[], fileName: string): Exclude<DrawioRead, { ok: f
         label: head.title || 'Scan origin',
         ...(detail ? { address: detail } : {}),
         ...(head.icon ? { icon: head.icon } : { icon: 'cloud' }),
-        ...(accentOf(cell, ['#0f172a', '#1f2937']) ? { accent: accentOf(cell, ['#0f172a', '#1f2937']) } : {}),
+        ...paintOf(cell, ['#0f172a', '#1f2937']),
       };
       byCell.set(cell.id, { node, cell });
       continue;
@@ -471,7 +486,7 @@ function convert(rawCells: Raw[], fileName: string): Exclude<DrawioRead, { ok: f
       ...(title && title !== ip ? { label: title } : {}),
       ...(subtitleLine && !hostname ? { subtitle: subtitleLine } : {}),
       ...(vm ? { icon: 'vm' } : head.icon ? { icon: head.icon } : {}),
-      ...(accentOf(cell, ['#c3ccd9', '#ffffff']) ? { accent: accentOf(cell, ['#c3ccd9', '#ffffff']) } : {}),
+      ...paintOf(cell, ['#c3ccd9', '#ffffff']),
     };
     byCell.set(cell.id, { node, cell });
   }

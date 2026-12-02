@@ -2,6 +2,7 @@ import type { NmapHost, NmapPort, NmapScan, VulnRef } from '../model/types';
 import { openPorts } from '../model/types';
 import { VULN_SEVERITY_ORDER } from '../model/vulns';
 import { detectIcon } from '../icons/detect';
+import { matchesDetectedIcon, networkIcon3dId } from '../icons/networkVariants';
 import { routedIcon } from '../model/device';
 import { layoutScan, type HostGrouping } from '../graph/layout';
 import { slotsInSection } from './measure';
@@ -77,7 +78,7 @@ function buildFromScan(scan: NmapScan, grouping?: HostGrouping): { nodes: Diagra
       address: hop.ip,
       depth: hop.depth,
       subtitle: hop.hostname,
-      icon: 'router',
+      icon: networkIcon3dId('router'),
     });
   }
 
@@ -104,7 +105,7 @@ function buildFromScan(scan: NmapScan, grouping?: HostGrouping): { nodes: Diagra
         host: placed.host,
         // The card is a router when other traces pass through it: the route lane
         // chains by depth, and a card in that chain wears a network icon.
-        icon: depth ? routedIcon(placed.host) : detectIcon(placed.host),
+        icon: networkIcon3dId(depth ? routedIcon(placed.host) : detectIcon(placed.host)),
         ...(depth ? { depth } : {}),
       });
     }
@@ -400,7 +401,8 @@ export function mergeScanIntoDoc(
       const host = incoming.host ? mergeHostRecords(match.host, incoming.host) : match.host;
       // The icon may have been read from the record that just lost its evidence –
       // a Plex banner over the router firmware – so refresh an auto-detected one.
-      const autoIcon = match.host ? match.icon === detectIcon(match.host) : true;
+      const autoIcon =
+        match.host ? !match.icon || matchesDetectedIcon(match.icon, detectIcon(match.host)) : true;
       nodes.push({
         ...match,
         kind: host ? 'host' : match.kind,

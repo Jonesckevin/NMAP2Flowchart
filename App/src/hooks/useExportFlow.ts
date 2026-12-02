@@ -31,6 +31,7 @@ export function useExportFlow({
   riskScope,
   query,
   design,
+  showNodeChrome,
   notify,
 }: {
   doc: DiagramDoc | null;
@@ -39,6 +40,8 @@ export function useExportFlow({
   query: string;
   /** The canvas design the user is looking at; the picture exports follow it. */
   design: DiagramDesign;
+  /** Whether picture exports should include node outlines and backgrounds. */
+  showNodeChrome: boolean;
   notify: (message: string) => void;
 }) {
   const focusName = doc?.focusedLayerId ? layerMap(doc.layers).get(doc.focusedLayerId)?.name : null;
@@ -72,34 +75,34 @@ export function useExportFlow({
 
   const exportSvgFile = useCallback(() => {
     if (!doc) return;
-    const { svg } = toSvg(doc, riskPolicy, 'light', design);
+    const { svg } = toSvg(doc, riskPolicy, 'light', design, showNodeChrome);
     download(`${baseName(doc.fileName)}.svg`, svg, 'image/svg+xml');
     notify('Vector SVG exported');
-  }, [design, doc, notify, riskPolicy]);
+  }, [design, doc, notify, riskPolicy, showNodeChrome]);
 
   const exportPngFile = useCallback(async () => {
     if (!doc) return;
     try {
-      const { svg, width, height } = toSvg(doc, riskPolicy, 'light', design);
+      const { svg, width, height } = toSvg(doc, riskPolicy, 'light', design, showNodeChrome);
       const raster = await rasterize(svg, width, height, EXPORT_DPI);
       downloadBlob(`${baseName(doc.fileName)}.png`, await toBlob(raster.canvas, 'image/png'));
       notify(`PNG exported · ${raster.width}×${raster.height} px (${Math.round(raster.scale * 96)} dpi)`);
     } catch (error) {
       notify(`PNG export failed: ${(error as Error).message}`);
     }
-  }, [design, doc, notify, riskPolicy]);
+  }, [design, doc, notify, riskPolicy, showNodeChrome]);
 
   const exportPdfFile = useCallback(async () => {
     if (!doc) return;
     try {
-      const { svg, width, height } = toSvg(doc, riskPolicy, 'light', design);
+      const { svg, width, height } = toSvg(doc, riskPolicy, 'light', design, showNodeChrome);
       const pdf = await svgToPdf(svg, width, height, EXPORT_DPI);
       downloadBlob(`${baseName(doc.fileName)}.pdf`, pdf);
       notify(`PDF exported · ${Math.round((width * 72) / 96)}×${Math.round((height * 72) / 96)} pt page`);
     } catch (error) {
       notify(`PDF export failed: ${(error as Error).message}`);
     }
-  }, [design, doc, notify, riskPolicy]);
+  }, [design, doc, notify, riskPolicy, showNodeChrome]);
 
   /**
    * The design file is the whole document, never the canvas scope: opening it

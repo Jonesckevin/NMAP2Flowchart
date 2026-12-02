@@ -173,6 +173,54 @@ test('a design file keeps scan history, targets and grouping', () => {
   assert.equal(repaired.doc.grouping, undefined);
 });
 
+test('a design file keeps a node background and drops one that is not a colour', () => {
+  const doc = sampleDoc();
+  const host = doc.nodes.find((node) => node.kind === 'host');
+  const section = doc.nodes.find((node) => node.kind === 'section');
+  const painted = {
+    ...doc,
+    nodes: doc.nodes.map((node) =>
+      node.id === host.id ? { ...node, fill: '#4b9fff' } : node.id === section.id ? { ...node, fill: 'not-a-colour' } : node,
+    ),
+  };
+
+  const read = readDesignFile(JSON.stringify(buildDesignFile(painted)));
+  assert.equal(read.ok, true);
+  assert.equal(read.doc.nodes.find((node) => node.id === host.id).fill, '#4b9fff');
+  assert.equal(
+    read.doc.nodes.find((node) => node.id === section.id).fill,
+    undefined,
+    'an unreadable colour leaves the node on the design default',
+  );
+});
+
+test('a design file clamps a fade and keeps a solid colour solid', () => {
+  const doc = sampleDoc();
+  const host = doc.nodes.find((node) => node.kind === 'host');
+  const section = doc.nodes.find((node) => node.kind === 'section');
+  const painted = {
+    ...doc,
+    nodes: doc.nodes.map((node) =>
+      node.id === host.id
+        ? { ...node, fill: '#4b9fff', fillAlpha: 0.45, accent: '#f2d64b', accentAlpha: 1 }
+        : node.id === section.id
+          ? { ...node, fillAlpha: 4 }
+          : node,
+    ),
+  };
+
+  const read = readDesignFile(JSON.stringify(buildDesignFile(painted)));
+  assert.equal(read.ok, true);
+  const readHost = read.doc.nodes.find((node) => node.id === host.id);
+  assert.equal(readHost.fillAlpha, 0.45);
+  assert.equal(readHost.accentAlpha, undefined, 'a solid colour stores no alpha');
+  assert.equal(
+    read.doc.nodes.find((node) => node.id === section.id).fillAlpha,
+    undefined,
+    'an impossible alpha is clamped to solid rather than trusted',
+  );
+});
+
 test('a design file keeps nested frames and repairs a frame that claims to hold itself', () => {
   const doc = sampleDoc();
   const outer = { id: 'section:hq', kind: 'section', layerId: MAIN_LAYER, position: { x: 0, y: 0 }, label: 'HQ' };

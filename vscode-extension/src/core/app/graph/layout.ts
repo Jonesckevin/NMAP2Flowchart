@@ -1,19 +1,19 @@
 import type { NmapHost, NmapScan } from '../model/types';
 
-export const HOST_W = 216;
-export const HOST_H = 96;
-export const HOP_W = 156;
-export const HOP_H = 54;
-export const ORIGIN_W = 268;
-export const ORIGIN_H = 68;
-export const NOTE_W = 224;
-export const NOTE_H = 150;
+export const HOST_W = 240;
+export const HOST_H = 108;
+export const HOP_W = 172;
+export const HOP_H = 60;
+export const ORIGIN_W = 296;
+export const ORIGIN_H = 76;
+export const NOTE_W = 244;
+export const NOTE_H = 164;
 
-const PAD = 24;
-const HEADER_H = 44;
-const H_GAP = 16;
-const V_GAP = 14;
-const SUBNET_GAP = 36;
+const PAD = 26;
+const HEADER_H = 48;
+const H_GAP = 18;
+const V_GAP = 16;
+const SUBNET_GAP = 40;
 const MAX_ROW_W = 1760;
 const MAX_COLS = 4;
 

@@ -177,6 +177,32 @@ test('a hand-drawn draw.io diagram becomes cards, a section, a note and a connec
   assert.equal(edge.arrow, 'target');
   assert.equal(edge.source, firewall.id);
   assert.equal(edge.target, pc.id);
+
+  // A cell painted a colour of its own keeps it; the stock fills stay "the default".
+  assert.equal(pc.fill, undefined, 'a white card is the importer default, not a chosen colour');
+  assert.equal(section.fill, undefined);
+});
+
+test('a painted draw.io cell keeps its background, and does not become an accent', async () => {
+  const read = await readDrawioFile(
+    PAGE(`
+        <mxCell id="lan" value="&lt;b&gt;10.10.0.0/24&lt;/b&gt;" style="rounded=0;verticalAlign=top;fillColor=#d7eaff;strokeColor=#4b9fff;" vertex="1" parent="1">
+          <mxGeometry x="0" y="0" width="520" height="320" as="geometry"/>
+        </mxCell>
+        <mxCell id="pc" value="&lt;b&gt;🖥️ workstation&lt;/b&gt;&lt;br&gt;10.10.0.5" style="rounded=1;fillColor=#2fd6a5;strokeColor=#c3ccd9;" vertex="1" parent="lan">
+          <mxGeometry x="24" y="60" width="200" height="80" as="geometry"/>
+        </mxCell>`),
+    'painted.drawio',
+  );
+
+  assert.equal(read.ok, true, read.ok ? '' : read.reason);
+  const pc = read.doc.nodes.find((node) => node.host?.ip === '10.10.0.5');
+  assert.equal(pc.fill, '#2fd6a5', 'the painted card keeps its colour');
+  assert.equal(pc.accent, undefined, 'a fill does not turn into an accent as well');
+
+  const section = read.doc.nodes.find((node) => node.kind === 'section');
+  assert.equal(section.fill, '#d7eaff');
+  assert.equal(section.accent, '#4b9fff', 'a frame keeps its stroke as the accent');
 });
 
 test('a compressed draw.io page is unpacked', async () => {

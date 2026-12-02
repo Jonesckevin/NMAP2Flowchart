@@ -14,7 +14,10 @@ export function NodeIcon({ id, size = 18 }: { id?: string; size?: number }) {
   }
   if (def.glyph) {
     return (
-      <span className="node-icon node-icon--glyph" style={{ ...base, color: def.color, fontSize: size }}>
+      <span
+        className="node-icon node-icon--glyph"
+        style={{ ...base, color: def.color, fontSize: size }}
+      >
         {def.glyph}
       </span>
     );

@@ -554,6 +554,19 @@ async function main() {
     await card.hover();
     const handles = await card.locator('.react-flow__handle').count();
     assert(handles === 4, `expected four connector points on a card, saw ${handles}`);
+    const handleTargets = await card.locator('.react-flow__handle').evaluateAll((elements) =>
+      elements.map((element) => {
+        return {
+          width: Number.parseFloat(getComputedStyle(element).width),
+          height: Number.parseFloat(getComputedStyle(element).height),
+          dot: getComputedStyle(element, '::after').width,
+        };
+      }),
+    );
+    assert(
+      handleTargets.every((target) => target.width >= 24 && target.height >= 24 && target.dot === '10px'),
+      'each connector has a 24px handle box around its 10px visible dot',
+    );
 
     const middle = await page.evaluate(() =>
       Array.from(document.querySelectorAll('.react-flow__edge .react-flow__edge-path')).map((path) => {
@@ -641,18 +654,51 @@ async function main() {
     assert(card.includes('10.9.9.9'), 'the card shows the address');
   });
 
-  await step('the design switch draws plain cards', async () => {
+  await step('the design switch keeps each selected icon', async () => {
     await page.locator('.react-flow__controls-fitview').click();
     await page.waitForTimeout(500);
+    // Capture the actual icon artwork and colour so the basic map must keep both.
+    const iconsDetailed = await page.evaluate(() =>
+      Array.from(document.querySelectorAll('.react-flow__node[data-id^="host:"]')).map((node) => {
+        const icon = node.querySelector('.host-node__head .node-icon');
+        return {
+          id: node.getAttribute('data-id'),
+          color: icon ? getComputedStyle(icon).color : '',
+          artwork: icon?.querySelector('svg')?.innerHTML ?? icon?.textContent?.trim() ?? '',
+        };
+      }),
+    );
     await page.locator('button[aria-label="Switch to the basic diagram design"]').click();
     await page.waitForTimeout(400);
     const basic = await page.evaluate(() => ({
       design: document.documentElement.dataset.design,
       badges: getComputedStyle(document.querySelector('.host-node__badges')).display,
-      icon: getComputedStyle(document.querySelector('.host-node .node-icon')).display,
+      symbol: (() => {
+        const holder = document.querySelector('.host-node__symbol');
+        const icon = holder?.querySelector('.node-icon');
+        return { display: holder ? getComputedStyle(holder).display : 'missing', iconDisplay: icon ? getComputedStyle(icon).display : 'missing' };
+      })(),
+      icons: Array.from(document.querySelectorAll('.react-flow__node[data-id^="host:"]')).map((node) => {
+        const icon = node.querySelector('.host-node__symbol .node-icon');
+        return {
+          id: node.getAttribute('data-id'),
+          color: icon ? getComputedStyle(icon).color : '',
+          artwork: icon?.querySelector('svg')?.innerHTML ?? icon?.textContent?.trim() ?? '',
+        };
+      }),
     }));
     assert(basic.design === 'basic', `expected the basic design, saw ${basic.design}`);
-    assert(basic.badges === 'none' && basic.icon === 'none', 'the port chips and the icon are gone');
+    assert(basic.badges === 'none', 'the port chips are gone');
+    assert(basic.symbol.display === 'flex' && basic.symbol.iconDisplay !== 'none', 'the selected icon is visible in the map');
+
+    const detailedIcons = new Map(iconsDetailed.map((entry) => [entry.id, entry]));
+    assert(basic.icons.length === iconsDetailed.length, 'every card keeps its icon');
+    for (const card of basic.icons) {
+      const detailed = detailedIcons.get(card.id);
+      assert(detailed, `${card.id} exists in detailed view`);
+      assert(card.artwork && card.artwork === detailed.artwork, `${card.id} keeps the selected icon artwork`);
+      assert(card.color === detailed.color, `${card.id} keeps the selected icon colour`);
+    }
 
     await page.locator('button[aria-label="Switch to the detailed design"]').click();
     await page.waitForTimeout(300);
@@ -660,6 +706,415 @@ async function main() {
       (await page.evaluate(() => document.documentElement.dataset.design)) === 'detailed',
       'the switch goes both ways',
     );
+  });
+
+  await step('node borders and backgrounds can be hidden without losing node data', async () => {
+    await page.locator('button[aria-label="Hide node borders and backgrounds"]').click();
+    await page.waitForTimeout(250);
+    const hidden = await page.evaluate(() => {
+      const card = document.querySelector('.host-node');
+      const section = document.querySelector('.section-node');
+      return {
+        mode: document.documentElement.dataset.nodeChrome,
+        saved: localStorage.getItem('nmap2flowchart.nodeChrome'),
+        cardBackground: card ? getComputedStyle(card).backgroundColor : '',
+        cardBorder: card ? getComputedStyle(card).borderTopColor : '',
+        icon: Boolean(card?.querySelector('.host-node__head .node-icon')),
+        title: card?.querySelector('.host-node__title')?.textContent?.trim() ?? '',
+        sectionBackground: section ? getComputedStyle(section).backgroundColor : '',
+        sectionBorder: section ? getComputedStyle(section).borderTopColor : '',
+        sectionTitle: section?.querySelector('.section-node__title')?.textContent?.trim() ?? '',
+      };
+    });
+    assert(hidden.mode === 'hidden' && hidden.saved === 'hidden', 'the borderless preference is active and saved');
+    assert(hidden.cardBackground === 'rgba(0, 0, 0, 0)', 'card fill is transparent');
+    assert(hidden.cardBorder === 'rgba(0, 0, 0, 0)', 'card border is transparent');
+    // A frame groups the cards, so it stays drawn while the cards go borderless.
+    assert(hidden.sectionBackground !== 'rgba(0, 0, 0, 0)', 'section frame keeps its surface');
+    assert(hidden.sectionBorder !== 'rgba(0, 0, 0, 0)', 'section frame keeps its outline');
+    assert(hidden.sectionTitle.length > 0, 'the section label stays readable');
+    assert(hidden.icon && hidden.title, 'the selected icon and node label remain visible');
+
+    const measureConnectorDistances = async () =>
+      page.locator('.react-flow__node[data-id^="host:"]').first().evaluate((card) => {
+        const root = card.querySelector('.host-node');
+        if (!root) return null;
+        const content = [
+          '.node-icon',
+          '.host-node__title',
+          '.host-node__sub',
+          '.host-node__meta',
+          '.host-node__flags .tag',
+          '.host-node__badges .badge',
+        ];
+        const hidden = document.documentElement.dataset.nodeChrome === 'hidden';
+        const bounds = hidden ? [] : [root.getBoundingClientRect()];
+        for (const element of hidden ? root.querySelectorAll(content.join(',')) : []) {
+          if (!element.getClientRects().length || getComputedStyle(element).visibility === 'hidden') continue;
+          const rects = element.matches('.node-icon, .badge, .tag')
+            ? [element.getBoundingClientRect()]
+            : (() => {
+                const range = document.createRange();
+                range.selectNodeContents(element);
+                return Array.from(range.getClientRects());
+              })();
+          for (const rect of rects) {
+            if (rect.width <= 0 || rect.height <= 0) continue;
+            bounds.push({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom });
+          }
+        }
+        if (bounds.length === 0) return null;
+        const leftmost = bounds.reduce((a, b) => (a.left <= b.left ? a : b));
+        const rightmost = bounds.reduce((a, b) => (a.right >= b.right ? a : b));
+        const topmost = bounds.reduce((a, b) => (a.top <= b.top ? a : b));
+        const bottommost = bounds.reduce((a, b) => (a.bottom >= b.bottom ? a : b));
+        const distances = Array.from(card.querySelectorAll('.react-flow__handle')).map((handle) => {
+          const rect = handle.getBoundingClientRect();
+          const side = ['left', 'right', 'top', 'bottom'].find((name) => handle.classList.contains(`react-flow__handle-${name}`));
+          const expected = {
+            left: { x: leftmost.left, y: (leftmost.top + leftmost.bottom) / 2 },
+            right: { x: rightmost.right, y: (rightmost.top + rightmost.bottom) / 2 },
+            top: { x: (topmost.left + topmost.right) / 2, y: topmost.top },
+            bottom: { x: (bottommost.left + bottommost.right) / 2, y: bottommost.bottom },
+          }[side];
+          const actual = {
+            left: { x: rect.left, y: rect.top + rect.height / 2 },
+            right: { x: rect.right, y: rect.top + rect.height / 2 },
+            top: { x: rect.left + rect.width / 2, y: rect.top },
+            bottom: { x: rect.left + rect.width / 2, y: rect.bottom },
+          }[side];
+          return expected ? Math.hypot(actual.x - expected.x, actual.y - expected.y) : Infinity;
+        });
+        return { design: document.documentElement.dataset.design, distances };
+      });
+    const anchors = await measureConnectorDistances();
+    assert(
+      anchors?.distances.length === 4 && anchors.distances.every((distance) => distance <= 5),
+      `borderless connectors meet the visible content edge (${JSON.stringify(anchors)})`,
+    );
+
+    const measureEdgeEndpointDistances = async () =>
+      page.evaluate(() => {
+        const handles = Array.from(document.querySelectorAll('.react-flow__handle')).map((handle) => {
+          const rect = handle.getBoundingClientRect();
+          return {
+            x: handle.classList.contains('react-flow__handle-left')
+              ? rect.left
+              : handle.classList.contains('react-flow__handle-right')
+                ? rect.right
+                : rect.left + rect.width / 2,
+            y: handle.classList.contains('react-flow__handle-top')
+              ? rect.top
+              : handle.classList.contains('react-flow__handle-bottom')
+                ? rect.bottom
+                : rect.top + rect.height / 2,
+            id: handle.getAttribute('data-handleid'),
+            node: handle.closest('.react-flow__node')?.getAttribute('data-id'),
+            rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+            style: { left: handle.style.left, top: handle.style.top },
+          };
+        });
+        return Array.from(document.querySelectorAll('.react-flow__edge-path')).flatMap((path) => {
+          const length = path.getTotalLength();
+          const matrix = path.getScreenCTM();
+          if (!matrix || length <= 0) return [];
+          return [0, length].map((distance) => {
+            const point = path.getPointAtLength(distance);
+            const x = point.x * matrix.a + point.y * matrix.c + matrix.e;
+            const y = point.x * matrix.b + point.y * matrix.d + matrix.f;
+            return handles.reduce((nearest, handle) => {
+              const distance = Math.hypot(handle.x - x, handle.y - y);
+              return distance < nearest.distance ? { distance, handle, endpoint: { x, y } } : nearest;
+            }, { distance: Infinity, handle: null, endpoint: null });
+          });
+        });
+      });
+    const detailedEndpointDistances = await measureEdgeEndpointDistances();
+
+    await page.locator('button[aria-label="Switch to the basic diagram design"]').click();
+    await page.waitForTimeout(250);
+    const basicAnchors = await measureConnectorDistances();
+    const basicEndpointDistances = await measureEdgeEndpointDistances();
+    await page.locator('button[aria-label="Switch to the detailed design"]').click();
+    await page.waitForTimeout(250);
+
+    await page.locator('button[aria-label="Show node borders and backgrounds"]').click();
+    await page.waitForTimeout(250);
+    const visibleAnchors = await measureConnectorDistances();
+    const visibleEndpointDistances = await measureEdgeEndpointDistances();
+    await page.locator('button[aria-label="Switch to the basic diagram design"]').click();
+    await page.waitForTimeout(250);
+    const visibleBasicAnchors = await measureConnectorDistances();
+    const visibleBasicEndpointDistances = await measureEdgeEndpointDistances();
+    await page.locator('button[aria-label="Switch to the detailed design"]').click();
+    await page.waitForTimeout(250);
+    assert(
+      basicAnchors?.design === 'basic' && basicAnchors.distances.length === 4 && basicAnchors.distances.every((distance) => distance <= 5),
+      `basic-design connectors also meet the visible content edge (${JSON.stringify(basicAnchors)})`,
+    );
+    for (const [design, distances] of [
+      ['detailed', detailedEndpointDistances],
+      ['basic', basicEndpointDistances],
+    ]) {
+      assert(
+        distances.length > 0 && distances.every((result) => result.distance <= 1),
+        `${design} connection endpoints meet their connector points (${JSON.stringify(distances)})`,
+      );
+    }
+    assert(
+      visibleAnchors?.distances.length === 4 && visibleAnchors.distances.every((distance) => distance <= 1),
+      `visible connectors meet the node border (${JSON.stringify(visibleAnchors)})`,
+    );
+    assert(
+      visibleEndpointDistances.length > 0 && visibleEndpointDistances.every((result) => result.distance <= 1),
+      `visible-mode connection endpoints meet their connector points (${JSON.stringify(visibleEndpointDistances)})`,
+    );
+    assert(
+      visibleBasicAnchors?.design === 'basic' &&
+        visibleBasicAnchors.distances.length === 4 &&
+        visibleBasicAnchors.distances.every((distance) => distance <= 1),
+      `basic visible-mode connectors meet the node border (${JSON.stringify(visibleBasicAnchors)})`,
+    );
+    assert(
+      visibleBasicEndpointDistances.length > 0 &&
+        visibleBasicEndpointDistances.every((result) => result.distance <= 1),
+      `basic visible-mode connection endpoints meet their connector points (${JSON.stringify(visibleBasicEndpointDistances)})`,
+    );
+    assert(
+      (await page.evaluate(() => document.documentElement.dataset.nodeChrome)) === 'visible',
+      'the surfaces can be restored',
+    );
+  });
+
+  await step('a section title can be sized to read from a distance', async () => {
+    const frame = page.locator('.react-flow__node-section').first();
+    const box = await frame.boundingBox();
+    // The header band is the frame's own label, so clicking it selects the section.
+    await page.mouse.click(box.x + 24, box.y + 18);
+    await page.waitForTimeout(350);
+
+    const picker = page.locator('select[aria-label="Header size"]');
+    assert((await picker.count()) === 1, 'a section offers a header size');
+    await picker.selectOption('26');
+    await page.waitForTimeout(400);
+
+    const sized = await page.evaluate(() => {
+      const node = document.querySelector('.react-flow__node-section');
+      return {
+        title: getComputedStyle(node.querySelector('.section-node__title')).fontSize,
+        head: node.querySelector('.section-node__head').offsetHeight,
+      };
+    });
+    assert(sized.title === '26px', `the title is drawn at the chosen size, saw ${sized.title}`);
+    assert(sized.head > 44, `the header band grew with the title, saw ${sized.head}px`);
+
+    // A− / A+ step it without going back to the menu.
+    await page.locator('button[aria-label="Increase section title size"]').click();
+    await page.waitForTimeout(350);
+    const stepped = await page.evaluate(() => {
+      const node = document.querySelector('.react-flow__node-section');
+      return {
+        title: getComputedStyle(node.querySelector('.section-node__title')).fontSize,
+        head: node.querySelector('.section-node__head').offsetHeight,
+      };
+    });
+    assert(stepped.title === '28px', `A+ grows the title by 2px, saw ${stepped.title}`);
+    assert(stepped.head > sized.head, 'the header band follows the stepped size');
+
+    await page.locator('button[aria-label="Decrease section title size"]').click();
+    await page.waitForTimeout(350);
+    const back = await page.evaluate(() =>
+      getComputedStyle(document.querySelector('.react-flow__node-section .section-node__title')).fontSize,
+    );
+    assert(back === '26px', `A− shrinks it again, saw ${back}`);
+
+    // Three steps to undo: the preset, then A+, then A−.
+    for (let step = 0; step < 3; step += 1) {
+      await page.keyboard.press('Control+z');
+      await page.waitForTimeout(300);
+    }
+    const reset = await page.evaluate(() =>
+      getComputedStyle(document.querySelector('.react-flow__node-section .section-node__title')).fontSize,
+    );
+    assert(reset === '13px', `undo restores the standard header, saw ${reset}`);
+  });
+
+  await step('a card title is the same control, and the card keeps its box', async () => {
+    const card = page.locator('.react-flow__node[data-id^="host:"]').first();
+    const box = await card.boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + 14);
+    await page.waitForTimeout(350);
+
+    const picker = page.locator('select[aria-label="Header size"]');
+    assert((await picker.count()) === 1, 'a host card offers a header size');
+    await picker.selectOption('26');
+    await page.waitForTimeout(450);
+
+    const sized = await page.evaluate(() => {
+      const node = document.querySelector('.react-flow__node[data-id^="host:"]');
+      return {
+        title: getComputedStyle(node.querySelector('.host-node__title')).fontSize,
+        badges: getComputedStyle(node.querySelector('.host-node__badges')).display,
+        width: node.style.width,
+        height: node.style.height,
+      };
+    });
+    assert(sized.title === '26px', `the card title follows the choice, saw ${sized.title}`);
+    assert(sized.badges === 'none', 'the port chips make room for the title');
+    assert(sized.width === '240px' && sized.height === '108px', 'the card keeps its box – nothing else moves');
+
+    await picker.selectOption('standard');
+    await page.waitForTimeout(400);
+    const backToStandard = await page.evaluate(() => {
+      const node = document.querySelector('.react-flow__node[data-id^="host:"]');
+      return {
+        title: getComputedStyle(node.querySelector('.host-node__title')).fontSize,
+        badges: getComputedStyle(node.querySelector('.host-node__badges')).display,
+      };
+    });
+    assert(backToStandard.title === '11.5px', `Standard restores the default, saw ${backToStandard.title}`);
+    assert(backToStandard.badges !== 'none', 'the port chips come back');
+  });
+
+  await step('a card can be painted, and the text stays readable', async () => {
+    const card = page.locator('.react-flow__node[data-id^="host:"]').first();
+    const box = await card.boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + 14);
+    await page.waitForTimeout(350);
+
+    const before = await page.evaluate(() =>
+      getComputedStyle(document.querySelector('.react-flow__node[data-id^="host:"] .host-node')).backgroundColor,
+    );
+    await page.locator('button[aria-label="blue background"]').click();
+    await page.waitForTimeout(400);
+    const painted = await page.evaluate(() => {
+      const node = document.querySelector('.react-flow__node[data-id^="host:"] .host-node');
+      const title = node.querySelector('.host-node__title');
+      return {
+        fill: node.getAttribute('data-fill'),
+        background: getComputedStyle(node).backgroundColor,
+        ink: getComputedStyle(title).color,
+      };
+    });
+    assert(painted.fill === '#4b9fff', `the card records the colour, saw ${painted.fill}`);
+    assert(painted.background === 'rgb(75, 159, 255)', `the card is painted, saw ${painted.background}`);
+    assert(painted.background !== before, 'and the background actually changed');
+    assert(painted.ink === 'rgb(16, 24, 32)', `pale fills take dark ink, saw ${painted.ink}`);
+
+    // A dark fill flips the ink, so a navy card is not black-on-black. React tracks
+    // the input's value, so drive it through the native setter before the event.
+    await page.evaluate(() => {
+      const input = document.querySelector('input[aria-label="Custom background colour"]');
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setValue.call(input, '#132a4a');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForTimeout(400);
+    const dark = await page.evaluate(() => {
+      const node = document.querySelector('.react-flow__node[data-id^="host:"] .host-node');
+      return {
+        fill: node.getAttribute('data-fill'),
+        ink: getComputedStyle(node.querySelector('.host-node__title')).color,
+      };
+    });
+    assert(dark.fill === '#132a4a', `the custom colour lands on the card, saw ${dark.fill}`);
+    assert(dark.ink === 'rgb(246, 249, 252)', `dark fills take white ink, saw ${dark.ink}`);
+
+    await page.locator('button[aria-label="Default background"]').click();
+    await page.waitForTimeout(400);
+    const cleared = await page.evaluate(() =>
+      document.querySelector('.react-flow__node[data-id^="host:"] .host-node').getAttribute('data-fill'),
+    );
+    assert(cleared === null, 'Default background clears the colour');
+  });
+
+  await step('a colour can be faded, and the accent wheel picks any hue', async () => {
+    const card = page.locator('.react-flow__node[data-id^="host:"]').first();
+    const box = await card.boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + 14);
+    await page.waitForTimeout(350);
+
+    await page.locator('button[aria-label="blue background"]').click();
+    await page.waitForTimeout(300);
+    const solid = await page.evaluate(() =>
+      document.querySelector('.react-flow__node[data-id^="host:"] .host-node').getAttribute('data-fill-ink'),
+    );
+    assert(solid === 'true', 'a solid fill decides the card ink');
+
+    // Ten 5 % steps left from 100 % is half faded. The slider previews while it moves
+    // and commits on release, so the arrows are what lands in the document.
+    const fade = page.locator('input[aria-label="Background opacity"]');
+    await fade.focus();
+    for (let press = 0; press < 10; press += 1) await page.keyboard.press('ArrowLeft');
+    await page.waitForTimeout(400);
+    const faded = await page.evaluate(() => {
+      const node = document.querySelector('.react-flow__node[data-id^="host:"] .host-node');
+      const row = document.querySelector('input[aria-label="Background opacity"]').closest('.alpha-row');
+      return {
+        fill: node.getAttribute('data-fill'),
+        ink: node.getAttribute('data-fill-ink'),
+        background: getComputedStyle(node).backgroundColor,
+        value: row.querySelector('.alpha-row__value').textContent,
+      };
+    });
+    assert(faded.fill === '#4b9fff', 'the colour is still recorded beside its fade');
+    assert(faded.ink === null, 'a faded fill leaves the ink to the theme');
+    assert(faded.background === 'rgba(75, 159, 255, 0.5)', `the card is half faded, saw ${faded.background}`);
+    assert(faded.value === '50%', `the row reports the fade, saw ${faded.value}`);
+
+    // The accent field takes any colour, not only the seven presets.
+    await page.evaluate(() => {
+      const input = document.querySelector('input[aria-label="Custom accent colour"]');
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setValue.call(input, '#ff00aa');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForTimeout(400);
+    const accent = await page.evaluate(() =>
+      document.querySelector('.react-flow__node[data-id^="host:"] .host-node').style.getPropertyValue('--node-accent'),
+    );
+    assert(accent === '#ff00aa', `the wheel sets any accent, saw ${accent || '(none)'}`);
+
+    // Put the card back, so the steps after this one see a plain diagram.
+    await page.locator('button[aria-label="No accent"]').click();
+    await page.locator('button[aria-label="Default background"]').click();
+    await page.waitForTimeout(400);
+    const reset = await page.evaluate(() => {
+      const node = document.querySelector('.react-flow__node[data-id^="host:"] .host-node');
+      return { fill: node.getAttribute('data-fill'), accent: node.style.getPropertyValue('--node-accent') };
+    });
+    assert(reset.fill === null && reset.accent === '', 'clearing the colour clears its fade too');
+  });
+
+  await step('field explanations wait in a tooltip', async () => {
+    const card = page.locator('.react-flow__node[data-id^="host:"]').first();
+    const box = await card.boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + 14);
+    await page.waitForTimeout(350);
+
+    const hints = page.locator('.inspector .field__hint');
+    assert((await hints.count()) >= 3, 'the inspector keeps its explanations behind ℹ marks');
+    const inline = await page.locator('.inspector .inspector__note').allInnerTexts();
+    assert(
+      !inline.some((text) => /accent colours the card edge/i.test(text)),
+      'the accent explanation is no longer a paragraph in the panel',
+    );
+
+    const hint = hints.first();
+    const hb = await hint.boundingBox();
+    await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+    await page.waitForTimeout(400);
+    assert((await page.locator('.field__tip').count()) === 0, 'nothing appears on the way past');
+    await page.waitForTimeout(900);
+    const tip = page.locator('.field__tip');
+    assert(await tip.isVisible(), 'a second of hover opens the explanation');
+    assert((await tip.innerText()).length > 20, 'the bubble carries the text');
+
+    await page.mouse.move(10, 10);
+    await page.waitForTimeout(250);
+    assert((await page.locator('.field__tip').count()) === 0, 'leaving closes it again');
   });
 
   await step('a note is resized by its corner', async () => {

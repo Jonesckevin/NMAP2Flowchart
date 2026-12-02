@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { buildDesignFile, readDesignFile } from '../src/doc/designFile';
-import { createDocFromScan } from '../src/doc/docFromScan';
+import { createDocFromScan, mergeScanIntoDoc } from '../src/doc/docFromScan';
 import { defaultRiskPolicy } from '../src/doc/risk';
 import { toDrawio } from '../src/export/drawio';
 import { toMermaid } from '../src/export/mermaid';
 import { toSvg } from '../src/export/svg';
-import { iconEmoji } from '../src/icons/registry';
+import { detectIcon } from '../src/icons/detect';
+import { iconById, iconEmoji } from '../src/icons/registry';
 import { classifyHost, routedIcon, withHopEvidence } from '../src/model/device';
 import { parseNmapXml } from '../src/nmap/parseNmapXml';
 
@@ -74,6 +75,63 @@ ${hosts.map(hostXml).join('\n')}
 }
 
 const hostByIp = (scan, ip) => scan.hosts.find((host) => host.ip === ip);
+
+test('network equipment autodetection prefers 3D icons and keeps flat choices', () => {
+  const scan = parseNmapXml(
+    scanXml([
+      {
+        ip: '10.0.0.2',
+        os: [
+          {
+            name: 'Cisco IOS router',
+            accuracy: 98,
+            classes: [{ type: 'router', vendor: 'Cisco', osfamily: 'IOS', accuracy: 98 }],
+          },
+        ],
+      },
+      {
+        ip: '10.0.0.3',
+        os: [
+          {
+            name: 'Cisco Catalyst 2960',
+            accuracy: 98,
+            classes: [{ type: 'switch', vendor: 'Cisco', osfamily: 'IOS', accuracy: 98 }],
+          },
+        ],
+      },
+      { ip: '10.0.0.4' },
+    ]),
+    'network-icons.xml',
+  );
+
+  assert.equal(detectIcon(hostByIp(scan, '10.0.0.2')), 'router-3d');
+  assert.equal(detectIcon(hostByIp(scan, '10.0.0.3')), 'switch-3d');
+  assert.equal(detectIcon(hostByIp(scan, '10.0.0.4')), 'desktop', 'non-network detections stay unchanged');
+  assert.equal(iconById('router').style, undefined, 'the flat router remains available');
+  assert.equal(iconById('router-3d').style, '3d');
+  assert.notEqual(iconById('router-3d').glyph, iconById('router').glyph, 'the 3D router has its own device geometry');
+
+  const doc = createDocFromScan(scan);
+  const router = doc.nodes.find((node) => node.kind === 'host' && node.host.ip === '10.0.0.2');
+  const legacy = {
+    ...doc,
+    nodes: doc.nodes.map((node) => (node.id === router.id ? { ...node, icon: 'router' } : node)),
+  };
+  assert.equal(
+    mergeScanIntoDoc(legacy, scan).doc.nodes.find((node) => node.id === router.id).icon,
+    'router-3d',
+    'a legacy flat auto-detected icon upgrades on rescan',
+  );
+  const manual = {
+    ...doc,
+    nodes: doc.nodes.map((node) => (node.id === router.id ? { ...node, icon: 'tap' } : node)),
+  };
+  assert.equal(
+    mergeScanIntoDoc(manual, scan).doc.nodes.find((node) => node.id === router.id).icon,
+    'tap',
+    'a different manually selected icon is kept',
+  );
+});
 
 test('the parser keeps osclass, devicetype, ostype and CPE identifiers', () => {
   const scan = parseNmapXml(

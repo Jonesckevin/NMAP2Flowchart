@@ -8,6 +8,7 @@ import {
 } from '../doc/types';
 import { HOP_H, HOP_W, HOST_H, HOST_W, ORIGIN_H, ORIGIN_W, compareIp } from '../graph/layout';
 import { detectIcon } from '../icons/detect';
+import { matchesDetectedIcon, networkIcon3dId } from '../icons/networkVariants';
 import { DEVICE_KIND_ICONS } from '../model/device';
 import type {
   ConnectHost,
@@ -364,6 +365,9 @@ export function buildConnectLayer(
       .join('\n');
     // A card lifted out of a frame gets the icon that says what it is.
     const roleIcon = host.role === 'host' ? undefined : DEVICE_KIND_ICONS[host.kind];
+    const detectedIcon = detectIcon(host.host);
+    const sourceIcon =
+      source?.icon && matchesDetectedIcon(source.icon, detectedIcon) ? detectedIcon : source?.icon;
     return {
       id,
       kind: 'host',
@@ -371,7 +375,7 @@ export function buildConnectLayer(
       position,
       ...(parentId ? { parentId } : {}),
       host: host.host,
-      icon: roleIcon ?? source?.icon ?? detectIcon(host.host),
+      icon: roleIcon ? networkIcon3dId(roleIcon) : (sourceIcon ?? detectedIcon),
       label: source?.label,
       // The other address of a two-address router goes first: the source record can
       // only name one of them, and the narrow card truncates the tail.
@@ -403,7 +407,7 @@ export function buildConnectLayer(
       address: router.ip,
       depth: Math.max(1, router.depth),
       subtitle: router.hostnames[0],
-      icon: 'router',
+      icon: networkIcon3dId('router'),
     });
   }
 

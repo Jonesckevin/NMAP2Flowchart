@@ -7,15 +7,46 @@ import { vulnColor } from '../model/vulns';
 import { nodeRisk, type RiskPolicy } from '../doc/risk';
 import { buildScene } from '../graph/scene';
 import { HOP_H, HOP_W, HOST_H, HOST_W, NOTE_H, NOTE_W, ORIGIN_H, ORIGIN_W } from '../graph/layout';
+import { nodeTitleSize, sectionTitleSize, titleDetail } from '../doc/measure';
+import { alphaOf, ALPHA_MAX, inkOn, mixHex, takesInk } from '../doc/paint';
 import { escapeXml } from './text';
 
 const esc = escapeXml;
 
 const cellId = (id: string) => `c_${id.replace(/[^0-9a-zA-Z]+/g, '_')}`;
 
-/** A hand-picked accent replaces the style's own stroke colour. */
-const withAccent = (style: string, accent?: string) =>
-  accent ? style.replace(/strokeColor=[^;]*;/, `strokeColor=${accent};`) : style;
+/** A colour pre-blended toward the page, because a cell style carries no alpha. */
+const faded = (color: string, alpha?: number) => {
+  const fade = alphaOf(alpha);
+  return fade >= ALPHA_MAX ? color : mixHex(color, '#ffffff', 1 - fade);
+};
+
+/** A hand-picked accent replaces the style's own stroke colour, faded when asked. */
+const withAccent = (style: string, accent?: string, alpha?: number) =>
+  accent ? style.replace(/strokeColor=[^;]*;/, `strokeColor=${faded(accent, alpha)};`) : style;
+
+/**
+ * A node's own background, and the ink that reads on it; unset keeps the style.
+ * draw.io's cell style carries no alpha, so a faded fill is pre-blended toward the
+ * page: half-faded blue on white is the pale blue the canvas draws.
+ */
+const withFill = (style: string, fill?: string, alpha?: number) => {
+  if (!fill) return style;
+  const painted = faded(fill, alpha);
+  const out = style.replace(/fillColor=[^;]*;/, `fillColor=${painted};`);
+  // Below the ink threshold the fill reads as the surface, so the style's own ink stays.
+  return takesInk(alpha) ? out.replace(/fontColor=[^;]*;/, `fontColor=${inkOn(painted)};`) : out;
+};
+
+/** A frame's fill is a wash, which draw.io spells as a solid tint. */
+const withFrameFill = (style: string, fill?: string, alpha?: number) =>
+  fill
+    ? style.replace(/fillColor=[^;]*;/, `fillColor=${mixHex(fill, '#ffffff', 1 - 0.22 * alphaOf(alpha))};`)
+    : style;
+
+/** A node's own title size travels as the exporter's font size; unset keeps the style. */
+const withFontSize = (style: string, size: number | undefined) =>
+  size === undefined ? style : style.replace(/fontSize=[^;]*;/, `fontSize=${Math.round(size)};`);
 
 const SECTION_STYLE =
   'rounded=0;html=1;dashed=1;dashPattern=6 6;fillColor=#f6f8fb;strokeColor=#b6c1d1;verticalAlign=top;align=left;spacingLeft=12;spacingTop=6;fontColor=#5a6a7d;fontStyle=1;fontSize=12;';
@@ -83,10 +114,12 @@ function drawioEnds(edge: DiagramEdge): string {
   return ends.join('');
 }
 
-function hostLabel(node: DiagramNode, riskPolicy: RiskPolicy): string {
+function hostLabel(node: DiagramNode, riskPolicy: RiskPolicy, compact = false): string {
   const icon = iconEmoji(node.icon);
   const vm = virtualPlatformOf(node.host);
   const lines = [`<b>${esc(icon)} ${esc(nodeTitle(node))}${vm ? ' (VM)' : ''}</b>`];
+  // A big title on a card keeps only the title, exactly as the canvas draws it.
+  if (compact) return lines.join('<br>');
   // The subtitle the canvas shows – a stored one, else the hostname, else the MAC –
   // so a card looks the same on the canvas and in the file it is exported to.
   const subtitle = nodeSubtitle(node);
@@ -124,7 +157,15 @@ export function toDrawio(doc: DiagramDoc, riskPolicy: RiskPolicy): string {
       vertex(
         cellId(section.node.id),
         `<b>${esc(iconEmoji(section.node.icon))} ${esc(nodeTitle(section.node))}</b>`,
-        withAccent(SECTION_STYLE, section.node.accent),
+        withFrameFill(
+          withAccent(
+            withFontSize(SECTION_STYLE, sectionTitleSize(section.node)),
+            section.node.accent,
+            section.node.accentAlpha,
+          ),
+          section.node.fill,
+          section.node.fillAlpha,
+        ),
         section.box.x,
         section.box.y,
         w,
@@ -138,12 +179,25 @@ export function toDrawio(doc: DiagramDoc, riskPolicy: RiskPolicy): string {
     const pos = item.box;
     if (node.kind === 'host') {
       const risk = item.risk;
-      const base = withAccent(HOST_STYLE, node.accent);
+      const base = withFill(withAccent(HOST_STYLE, node.accent, node.accentAlpha), node.fill, node.fillAlpha);
       // The level colour outranks a hand-picked accent, matching the canvas.
-      const style = risk ? `${withAccent(base, risk.color)}strokeWidth=2;` : base;
+      const style = withFontSize(
+        risk ? `${withAccent(base, risk.color)}strokeWidth=2;` : base,
+        node.headerSize ? nodeTitleSize(node) : undefined,
+      );
       maxX = Math.max(maxX, pos.x + HOST_W);
       maxY = Math.max(maxY, pos.y + HOST_H);
-      cells.push(vertex(cellId(node.id), hostLabel(node, riskPolicy), style, pos.x, pos.y, HOST_W, HOST_H));
+      cells.push(
+        vertex(
+          cellId(node.id),
+          hostLabel(node, riskPolicy, titleDetail(node) === 'compact'),
+          style,
+          pos.x,
+          pos.y,
+          HOST_W,
+          HOST_H,
+        ),
+      );
       // The risk stroke outranks the accent, so keep the accent visible as an inset stripe.
       if (risk && node.accent) {
         const inset = Math.round(HOST_H * 0.18);
@@ -151,7 +205,7 @@ export function toDrawio(doc: DiagramDoc, riskPolicy: RiskPolicy): string {
           vertexChild(
             `${cellId(node.id)}_accent`,
             cellId(node.id),
-            `rounded=1;html=1;fillColor=${node.accent};strokeColor=none;`,
+            `rounded=1;html=1;fillColor=${faded(node.accent, node.accentAlpha)};strokeColor=none;`,
             3,
             inset,
             4,
@@ -170,7 +224,15 @@ export function toDrawio(doc: DiagramDoc, riskPolicy: RiskPolicy): string {
           `<b>${esc(iconEmoji(node.icon))} ${esc(nodeTitle(node))}</b><br><font color="#5b5a48">${esc(
             node.notes ?? '',
           )}</font>`,
-          withAccent(NOTE_STYLE, node.accent),
+          withFill(
+            withAccent(
+              withFontSize(NOTE_STYLE, node.headerSize ? nodeTitleSize(node) : undefined),
+              node.accent,
+              node.accentAlpha,
+            ),
+            node.fill,
+            node.fillAlpha,
+          ),
           pos.x,
           pos.y,
           w,
@@ -184,7 +246,15 @@ export function toDrawio(doc: DiagramDoc, riskPolicy: RiskPolicy): string {
         vertex(
           cellId(node.id),
           `<b>hop ${node.depth ?? 1}</b><br>${esc(nodeTitle(node))}`,
-          withAccent(HOP_STYLE, node.accent),
+          withFill(
+            withAccent(
+              withFontSize(HOP_STYLE, node.headerSize ? nodeTitleSize(node) : undefined),
+              node.accent,
+              node.accentAlpha,
+            ),
+            node.fill,
+            node.fillAlpha,
+          ),
           pos.x,
           pos.y,
           HOP_W,
@@ -200,7 +270,15 @@ export function toDrawio(doc: DiagramDoc, riskPolicy: RiskPolicy): string {
           `<b>${esc(nodeTitle(node).toUpperCase())}</b><br><font color="#9fb3c8">${esc(
             node.address ?? node.notes ?? '',
           )}</font>`,
-          withAccent(ORIGIN_STYLE, node.accent),
+          withFill(
+            withAccent(
+              withFontSize(ORIGIN_STYLE, node.headerSize ? nodeTitleSize(node) : undefined),
+              node.accent,
+              node.accentAlpha,
+            ),
+            node.fill,
+            node.fillAlpha,
+          ),
           pos.x,
           pos.y,
           ORIGIN_W,

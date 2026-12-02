@@ -31,6 +31,11 @@ function plainOrQuoted(value: string): string {
   return /^[^\s;=#"]+$/.test(value) ? value : quote(value);
 }
 
+/** A faded colour writes its alpha beside the colour, as the fraction the slider shows. */
+function fadeOf(alpha: number | undefined): string | undefined {
+  return alpha === undefined ? undefined : String(alpha);
+}
+
 function attrsOf(entries: [string, string | undefined][]): string[] {
   return entries
     .filter((entry): entry is [string, string] => Boolean(entry[1]))
@@ -65,8 +70,17 @@ function refFromId(id: string, used: Set<string>): string {
 }
 
 function nodeAttrs(node: DiagramNode): string[] {
-  const lines = attrsOf([['icon', node.icon], ['accent', node.accent], ['subtitle', node.subtitle]]);
+  const lines = attrsOf([
+    ['icon', node.icon],
+    ['accent', node.accent],
+    ['accent-alpha', fadeOf(node.accentAlpha)],
+    ['fill', node.fill],
+    ['fill-alpha', fadeOf(node.fillAlpha)],
+    ['subtitle', node.subtitle],
+  ]);
   if (node.z !== undefined) lines.push(`z: ${node.z}`);
+  // Every kind can carry a title size, not only a section.
+  if (node.headerSize) lines.push(`header: ${node.headerSize}`);
   return lines;
 }
 
@@ -83,8 +97,18 @@ function writeNode(node: DiagramNode, depth: number, context: WriteContext): str
 
   if (node.kind === 'section') {
     bits.push(`subgraph ${ref}[${quote(body)}]`);
-    bits.push(...attrsOf([['cidr', node.cidr], ['icon', node.icon], ['accent', node.accent]]));
+    bits.push(
+      ...attrsOf([
+        ['cidr', node.cidr],
+        ['icon', node.icon],
+        ['accent', node.accent],
+        ['accent-alpha', fadeOf(node.accentAlpha)],
+        ['fill', node.fill],
+        ['fill-alpha', fadeOf(node.fillAlpha)],
+      ]),
+    );
     if (node.size) bits.push(`size: ${quote(`${node.size.w}x${node.size.h}`)}`);
+    if (node.headerSize) bits.push(`header: ${node.headerSize}`);
     if (node.manualSize) bits.push('manual-size: true');
     if (node.collapsed) bits.push('collapsed: true');
     return `${pad}${bits.join(' ')}`;
@@ -94,19 +118,51 @@ function writeNode(node: DiagramNode, depth: number, context: WriteContext): str
   bits.push(`kind: ${node.kind}`);
 
   if (node.kind === 'note') {
-    bits.push(...attrsOf([['notes', node.notes], ['accent', node.accent], ['icon', node.icon]]));
+    bits.push(
+      ...attrsOf([
+        ['notes', node.notes],
+        ['accent', node.accent],
+        ['accent-alpha', fadeOf(node.accentAlpha)],
+        ['fill', node.fill],
+        ['fill-alpha', fadeOf(node.fillAlpha)],
+        ['icon', node.icon],
+      ]),
+    );
     if (node.size) bits.push(`size: ${quote(`${node.size.w}x${node.size.h}`)}`);
+    if (node.headerSize) bits.push(`header: ${node.headerSize}`);
     return `${pad}${bits.join(' ')}`;
   }
 
   if (node.kind === 'hop') {
-    bits.push(...attrsOf([['address', node.address], ['subtitle', node.subtitle], ['icon', node.icon]]));
+    bits.push(
+      ...attrsOf([
+        ['address', node.address],
+        ['subtitle', node.subtitle],
+        ['icon', node.icon],
+        ['accent', node.accent],
+        ['accent-alpha', fadeOf(node.accentAlpha)],
+        ['fill', node.fill],
+        ['fill-alpha', fadeOf(node.fillAlpha)],
+      ]),
+    );
     if (node.depth !== undefined) bits.push(`depth: ${node.depth}`);
+    if (node.headerSize) bits.push(`header: ${node.headerSize}`);
     return `${pad}${bits.join(' ')}`;
   }
 
   if (node.kind === 'origin') {
-    bits.push(...attrsOf([['address', node.address], ['subtitle', node.subtitle], ['icon', node.icon]]));
+    bits.push(
+      ...attrsOf([
+        ['address', node.address],
+        ['subtitle', node.subtitle],
+        ['icon', node.icon],
+        ['accent', node.accent],
+        ['accent-alpha', fadeOf(node.accentAlpha)],
+        ['fill', node.fill],
+        ['fill-alpha', fadeOf(node.fillAlpha)],
+      ]),
+    );
+    if (node.headerSize) bits.push(`header: ${node.headerSize}`);
     return `${pad}${bits.join(' ')}`;
   }
 

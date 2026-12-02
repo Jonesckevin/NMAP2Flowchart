@@ -395,8 +395,8 @@ test('a named router and a switch keep the subnet frame behind them', () => {
 
   assert.equal(byIp.get('10.0.0.2').parentId, undefined, 'the router is outside the frame');
   assert.equal(byIp.get('10.0.0.10').parentId, undefined, 'the switch is outside the frame');
-  assert.equal(byIp.get('10.0.0.10').icon, 'switch');
-  assert.equal(byIp.get('10.0.0.2').icon, 'router');
+  assert.equal(byIp.get('10.0.0.10').icon, 'switch-3d');
+  assert.equal(byIp.get('10.0.0.2').icon, 'router-3d');
   assert.equal(byIp.get('10.0.0.20').parentId, section.id);
   assert.equal(byIp.get('10.0.0.21').parentId, section.id);
 

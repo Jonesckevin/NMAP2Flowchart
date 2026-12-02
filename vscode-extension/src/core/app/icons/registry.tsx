@@ -1,4 +1,6 @@
 import { OS_LOGOS } from './osLogos';
+import { isNetworkEquipmentIcon } from './networkVariants';
+import { networkEquipment3dGlyph } from './network3d';
 
 const svg = (children: React.ReactNode) => (
   <svg
@@ -24,10 +26,11 @@ export type IconDef = {
   glyph?: React.ReactNode;
   logo?: string;
   mark?: string;
+  style?: '3d';
   emoji: string;
 };
 
-export const ICONS: IconDef[] = [
+const FLAT_ICONS: IconDef[] = [
   {
     id: 'desktop',
     label: 'Desktop',
@@ -90,9 +93,11 @@ export const ICONS: IconDef[] = [
     emoji: '📡',
     glyph: svg(
       <>
-        <rect x="3" y="12" width="18" height="7" rx="2" />
-        <path d="M7 15.5h.01M11 15.5h.01" />
-        <path d="M12 12V8M8.5 5.5 12 2l3.5 3.5" />
+        <circle cx="12" cy="12" r="10" />
+        <path d="M12 12V5.5M9.8 7.7 12 5.5l2.2 2.2" />
+        <path d="M12 12v6.5m-2.2-2.2 2.2 2.2 2.2-2.2" />
+        <path d="M12 12H5.5m2.2-2.2L5.5 12l2.2 2.2" />
+        <path d="M12 12h6.5m-2.2-2.2 2.2 2.2-2.2 2.2" />
       </>,
     ),
   },
@@ -104,8 +109,8 @@ export const ICONS: IconDef[] = [
     emoji: '🔀',
     glyph: svg(
       <>
-        <rect x="3" y="8" width="18" height="8" rx="2" />
-        <path d="M7 12h2M11 12h2M15 12h2" />
+        <rect x="3" y="5" width="18" height="14" rx="2" />
+        <path d="M6 9h12m-2.5-2.5L18 9l-2.5 2.5M18 15H6m2.5-2.5L6 15l2.5 2.5" />
       </>,
     ),
   },
@@ -364,12 +369,12 @@ export const ICONS: IconDef[] = [
     emoji: '🔘',
     glyph: svg(
       <>
-        <circle cx="12" cy="12" r="3.2" />
-        <path d="M12 8.8V4.6M12 15.2v4.2M8.8 12H4.6M15.2 12h4.2" />
-        <circle cx="12" cy="3" r="1.4" />
-        <circle cx="12" cy="21" r="1.4" />
-        <circle cx="3" cy="12" r="1.4" />
-        <circle cx="21" cy="12" r="1.4" />
+        <circle cx="12" cy="12" r="3" />
+        <path d="M12 9V4.5M12 15v4.5M9 12H4.5M15 12h4.5" />
+        <circle cx="12" cy="3" r="1.5" />
+        <circle cx="12" cy="21" r="1.5" />
+        <circle cx="3" cy="12" r="1.5" />
+        <circle cx="21" cy="12" r="1.5" />
       </>,
     ),
   },
@@ -481,7 +486,7 @@ export const ICONS: IconDef[] = [
   },
   {
     id: 'ids',
-    label: 'IDS / tap',
+    label: 'Intrusion detection (IDS)',
     group: 'net',
     color: '#ff8f6b',
     emoji: '🛡️',
@@ -489,6 +494,36 @@ export const ICONS: IconDef[] = [
       <>
         <path d="M2 12h4.5l2.5-5 4 10 2.5-5H22" />
         <circle cx="17" cy="12" r="1.2" />
+      </>,
+    ),
+  },
+  {
+    id: 'tap',
+    label: 'Network TAP',
+    group: 'net',
+    color: '#ff8f6b',
+    emoji: '🔌',
+    glyph: svg(
+      <>
+        <rect x="7" y="8" width="10" height="8" rx="1.5" />
+        <path d="M2.5 10h4.5m10 0h4.5M2.5 14h4.5m10 0h4.5M10 8V4h-2m8 0h-2v4" />
+        <circle cx="4" cy="10" r="0.8" />
+        <circle cx="20" cy="10" r="0.8" />
+        <circle cx="4" cy="14" r="0.8" />
+        <circle cx="20" cy="14" r="0.8" />
+      </>,
+    ),
+  },
+  {
+    id: 'span-port',
+    label: 'SPAN port',
+    group: 'net',
+    color: '#5fb0ff',
+    emoji: '🔁',
+    glyph: svg(
+      <>
+        <rect x="3" y="8" width="18" height="11" rx="2" />
+        <path d="M7 12h.01M11 12h.01M15 12h.01M19 12h.01M11 8V4h6m-2.5-2.5L17 4l-2.5 2.5" />
       </>,
     ),
   },
@@ -743,6 +778,17 @@ export const ICONS: IconDef[] = [
   { id: 'vmware', label: 'VMware ESXi', group: 'os', color: '#8a97a3', logo: OS_LOGOS.vmware, emoji: '🖧' },
   { id: 'docker', label: 'Docker host', group: 'os', color: '#2496ed', logo: OS_LOGOS.docker, emoji: '🐳' },
   { id: 'kubernetes', label: 'Kubernetes', group: 'os', color: '#326ce5', logo: OS_LOGOS.kubernetes, emoji: '☸️' },
+];
+
+export const ICONS: IconDef[] = [
+  ...FLAT_ICONS,
+  ...FLAT_ICONS.filter((icon) => isNetworkEquipmentIcon(icon.id)).map((icon) => ({
+    ...icon,
+    id: `${icon.id}-3d`,
+    label: `${icon.label} (3D)`,
+    glyph: networkEquipment3dGlyph(icon.id, icon.color),
+    style: '3d' as const,
+  })),
 ];
 
 const ICON_BY_ID = new Map(ICONS.map((icon) => [icon.id, icon]));

@@ -16,8 +16,10 @@ import {
   measureSection,
   nodeSize,
   nodeSizer,
+  NODE_TITLE_SIZE,
   SECTION_HEADER,
   SECTION_PAD,
+  sectionHeaderHeight,
   slotInSection,
   slotsInSection,
 } from './measure';
@@ -209,7 +211,7 @@ export function setNodeSection(
         ? slotInSection(target, siblings, sizeOf(node))
         : {
             x: Math.max(SECTION_PAD, absolute.x - target.position.x),
-            y: Math.max(SECTION_HEADER + 8, absolute.y - target.position.y),
+            y: Math.max(sectionHeaderHeight(target) + 8, absolute.y - target.position.y),
           };
   }
 
@@ -402,6 +404,10 @@ export function regroupSections(doc: DiagramDoc, grouping?: HostGrouping): Diagr
       cidr,
       icon: previous?.icon ?? 'server',
       ...(previous?.accent ? { accent: previous.accent } : {}),
+      ...(previous?.accentAlpha ? { accentAlpha: previous.accentAlpha } : {}),
+      ...(previous?.fill ? { fill: previous.fill } : {}),
+      ...(previous?.fillAlpha ? { fillAlpha: previous.fillAlpha } : {}),
+      ...(previous?.headerSize ? { headerSize: previous.headerSize } : {}),
     };
 
     // A card that is already in this frame keeps the place the user gave it; a card
@@ -626,6 +632,40 @@ export function setSectionSize(doc: DiagramDoc, sectionId: string, size: { w: nu
   });
 }
 
+/**
+ * Give any node a bigger (or smaller) title. On a section the header band grows
+ * with the text and the frame's cards move down by the same amount, so nothing
+ * slides under the title; on a card the title takes the room the detail needs and
+ * the card's box stays where it is, so nothing else on the canvas moves.
+ */
+export function setNodeHeaderSize(doc: DiagramDoc, nodeId: string, size: number | null): DiagramDoc {
+  const node = doc.nodes.find((item) => item.id === nodeId);
+  if (!node) return doc;
+  const standard = Math.round(NODE_TITLE_SIZE[node.kind]);
+  const requested = size === null ? null : Math.round(size);
+  // The standard size is the absence of a size, so a document never records a
+  // number that says "the same as before".
+  const headerSize = requested === null || requested === standard ? undefined : requested;
+  const next: DiagramNode = { ...node, headerSize };
+  if (next.headerSize === node.headerSize) return doc;
+  if (node.kind !== 'section') return patchNode(doc, nodeId, { headerSize });
+
+  const delta = sectionHeaderHeight(next) - sectionHeaderHeight(node);
+  return {
+    ...doc,
+    nodes: doc.nodes.map((item) => {
+      if (item.id === nodeId) {
+        return {
+          ...next,
+          ...(item.size ? { size: { w: item.size.w, h: Math.max(96, item.size.h + delta) } } : {}),
+        };
+      }
+      if (item.parentId !== nodeId) return item;
+      return { ...item, position: { x: item.position.x, y: Math.max(0, item.position.y + delta) } };
+    }),
+  };
+}
+
 const GRID_GAP_X = 16;
 const GRID_GAP_Y = 14;
 
@@ -640,10 +680,11 @@ export function arrangeSection(doc: DiagramDoc, sectionId: string, columns?: num
   const cellW = Math.max(...children.map((child) => sizeOf(child).w));
   const cellH = Math.max(...children.map((child) => sizeOf(child).h));
   const positions = new Map<string, { x: number; y: number }>();
+  const header = sectionHeaderHeight(section);
   children.forEach((child, index) => {
     positions.set(child.id, {
       x: SECTION_PAD + (index % cols) * (cellW + GRID_GAP_X),
-      y: SECTION_HEADER + 8 + Math.floor(index / cols) * (cellH + GRID_GAP_Y),
+      y: header + 8 + Math.floor(index / cols) * (cellH + GRID_GAP_Y),
     });
   });
 

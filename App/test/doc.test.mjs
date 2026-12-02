@@ -5,8 +5,11 @@ import { parseNmapXml } from '../src/nmap/parseNmapXml';
 import { createDocFromScan, emptyDoc, importScanAsLayer, mergeScanIntoDoc } from '../src/doc/docFromScan';
 import {
   COLLAPSED_H,
+  SECTION_HEADER,
   SECTION_MIN_H,
   SECTION_MIN_W,
+  SECTION_TITLE_MAX,
+  SECTION_TITLE_SIZE,
   absolutePosition,
   measureSection,
   nodeSize,
@@ -14,6 +17,11 @@ import {
   sectionAt,
   sectionAtFrames,
   sectionFrames,
+  sectionHeaderHeight,
+  sectionTitleSize,
+  basicSymbolSize,
+  nodeTitleSize,
+  titleDetail,
   slotInSection,
   slotsInSection,
 } from '../src/doc/measure';
@@ -30,8 +38,24 @@ import {
   regroupSections,
   setNodeSection,
   setNoteSize,
+  setNodeHeaderSize,
 } from '../src/doc/operations';
 import { MAIN_LAYER, NOTES_LAYER, edgeArrow, edgeSides, nodeTitle } from '../src/doc/types';
+import {
+  ALPHA_MAX,
+  ALPHA_MIN,
+  alphaOf,
+  clampAlpha,
+  colorWithAlpha,
+  INK_ON_DARK,
+  INK_ON_LIGHT,
+  frameFill,
+  inkOn,
+  isFillColor,
+  luminance,
+  mixHex,
+  takesInk,
+} from '../src/doc/paint';
 import { buildDesignFile, readDesignFile } from '../src/doc/designFile';
 import { buildScene } from '../src/graph/scene';
 import { defaultRiskPolicy } from '../src/doc/risk';
@@ -113,7 +137,7 @@ test('a scanned host that other traces pass through keeps one card', () => {
   const gateway = drawn.find((node) => node.id === 'host:10.0.0.1');
   assert.equal(gateway.kind, 'host');
   assert.equal(gateway.depth, 1, 'the card is in the route lane');
-  assert.equal(gateway.icon, 'router', 'a card the traces pass through wears a network icon');
+  assert.equal(gateway.icon, 'router-3d', 'a card the traces pass through wears a 3D network icon');
   assert.ok(gateway.parentId, 'and still lives in its subnet frame');
 
   // 10.0.0.254 is only ever a hop, so it stays a router card of the route lane.
@@ -216,6 +240,125 @@ test('sizes: fixed per kind, sections grow with their children', () => {
     w: 500,
     h: 400,
   });
+});
+
+test('a bigger section title grows the header band and pushes its cards down', () => {
+  const doc = createDocFromScan(sampleScan());
+  const section = doc.nodes.find((node) => node.kind === 'section');
+  const before = doc.nodes.filter((node) => node.parentId === section.id).map((node) => node.position.y);
+  assert.equal(sectionHeaderHeight(section), SECTION_HEADER, 'the standard header is unchanged');
+
+  const bigger = setNodeHeaderSize(doc, section.id, 26);
+  const grown = bigger.nodes.find((node) => node.id === section.id);
+  assert.equal(sectionTitleSize(grown), 26);
+  assert.ok(sectionHeaderHeight(grown) > SECTION_HEADER, 'the band grows with the title');
+  // A bigger title must not cover the cards: they move down by exactly the band's growth.
+  const delta = sectionHeaderHeight(grown) - SECTION_HEADER;
+  assert.deepEqual(
+    bigger.nodes.filter((node) => node.parentId === section.id).map((node) => node.position.y),
+    before.map((y) => y + delta),
+  );
+  assert.ok(
+    measureSection(grown, bigger.nodes.filter((node) => node.parentId === section.id)).h >
+      measureSection(section, doc.nodes.filter((node) => node.parentId === section.id)).h,
+    'the frame is measured with the taller band',
+  );
+
+  const reset = setNodeHeaderSize(bigger, section.id, SECTION_TITLE_SIZE);
+  assert.equal(reset.nodes.find((node) => node.id === section.id).headerSize, undefined, 'the standard size is the default');
+
+  const clamped = setNodeHeaderSize(doc, section.id, 400);
+  assert.equal(sectionTitleSize(clamped.nodes.find((node) => node.id === section.id)), SECTION_TITLE_MAX);
+  assert.equal(setNodeHeaderSize(doc, 'no-such-section', 26), doc);
+});
+
+test('every node kind takes a title size, and a card keeps its box', () => {
+  const doc = createDocFromScan(sampleScan());
+  const host = doc.nodes.find((node) => node.kind === 'host');
+  const note = doc.nodes.find((node) => node.kind === 'note') ?? {
+    id: 'note:test',
+    kind: 'note',
+    layerId: NOTES_LAYER,
+    position: { x: 0, y: 0 },
+  };
+  const withNote = doc.nodes.some((node) => node.id === note.id) ? doc : { ...doc, nodes: [...doc.nodes, note] };
+
+  assert.equal(nodeTitleSize(host), 11.5, 'a host starts at the card title size');
+  assert.equal(nodeTitleSize(note), 10.5);
+
+  const sized = setNodeHeaderSize(withNote, host.id, 26);
+  const bigger = sized.nodes.find((node) => node.id === host.id);
+  assert.equal(nodeTitleSize(bigger), 26);
+  assert.equal(titleDetail(bigger), 'compact', 'a big title takes the room the detail needs');
+  assert.deepEqual(nodeSize(bigger), nodeSize(host), 'a card keeps its box – nothing else moves');
+  assert.deepEqual(
+    sized.nodes.map((node) => node.position),
+    withNote.nodes.map((node) => node.position),
+    'no card is displaced by a bigger title',
+  );
+
+  // Below the threshold the card keeps its detail, and the default size is not stored.
+  const modest = setNodeHeaderSize(withNote, host.id, 16);
+  assert.equal(titleDetail(modest.nodes.find((node) => node.id === host.id)), 'full');
+  // A size that rounds to the kind's own default is stored as “no size at all”.
+  assert.equal(setNodeHeaderSize(modest, host.id, 12).nodes.find((node) => node.id === host.id).headerSize, undefined);
+  assert.equal(setNodeHeaderSize(modest, host.id, null).nodes.find((node) => node.id === host.id).headerSize, undefined);
+
+  // The basic design's symbol shrinks to make room and lets go entirely when it must.
+  assert.equal(basicSymbolSize(host), 40);
+  assert.equal(basicSymbolSize(bigger), 40, 'a 26 px title still leaves room for the icon');
+  assert.ok(basicSymbolSize({ kind: 'host', headerSize: 36 }) < 40, 'the icon shrinks as the title grows');
+  assert.equal(basicSymbolSize({ kind: 'host', headerSize: 48 }), 0, 'at the largest size the title is the card');
+
+  // A note keeps its body: the ladder never hides it.
+  const noted = setNodeHeaderSize(withNote, note.id, 40);
+  assert.equal(titleDetail(noted.nodes.find((node) => node.id === note.id)), 'full');
+  assert.equal(nodeTitleSize(noted.nodes.find((node) => node.id === note.id)), 40);
+});
+
+test('a node background picks an ink that reads on it', () => {
+  assert.equal(isFillColor('#4b9fff'), true);
+  assert.equal(isFillColor('#abc'), true);
+  assert.equal(isFillColor('blue'), false);
+  assert.equal(isFillColor(undefined), false);
+
+  // Pale fills take dark ink, dark fills take white, and 3-digit hex is understood.
+  assert.equal(inkOn('#ffffff'), INK_ON_LIGHT);
+  assert.equal(inkOn('#f2d64b'), INK_ON_LIGHT);
+  assert.equal(inkOn('#132a4a'), INK_ON_DARK);
+  assert.equal(inkOn('#000'), INK_ON_DARK);
+  assert.ok(luminance('#ffffff') > luminance('#000000'));
+
+  // A frame's wash keeps the grid and the cards inside it readable.
+  assert.equal(frameFill('#4b9fff'), 'rgba(75, 159, 255, 0.22)');
+  assert.equal(frameFill('#fff', 0.5), 'rgba(255, 255, 255, 0.5)');
+  assert.equal(mixHex('#4b9fff', '#ffffff', 0.78), '#d7eaff');
+});
+
+test('a colour can be faded, and a faded fill leaves the ink to the theme', () => {
+  // Solid is the absence of an alpha, so a diagram that never faded anything stores nothing.
+  assert.equal(clampAlpha(1), undefined);
+  assert.equal(clampAlpha(undefined), undefined);
+  assert.equal(clampAlpha('0.5'), undefined, 'a string is not a stored alpha');
+  assert.equal(clampAlpha(0.6), 0.6);
+
+  // Out-of-range values are clamped rather than trusted.
+  assert.equal(clampAlpha(4), undefined, 'over 100 % is solid');
+  assert.equal(clampAlpha(0), ALPHA_MIN);
+
+  assert.equal(alphaOf(undefined), ALPHA_MAX);
+  assert.equal(alphaOf(0.4), 0.4);
+  assert.equal(alphaOf(0), ALPHA_MIN);
+
+  assert.equal(colorWithAlpha('#4b9fff', undefined), '#4b9fff');
+  assert.equal(colorWithAlpha('#4b9fff', 0.5), 'rgba(75, 159, 255, 0.5)');
+
+  // Above the ink threshold the fill owns the card's text; below it the fill reads as
+  // the surface underneath and the theme's ink stays readable.
+  assert.equal(takesInk(undefined), true);
+  assert.equal(takesInk(0.9), true);
+  assert.equal(takesInk(0.5), false);
+  assert.equal(takesInk(0.1), false);
 });
 
 test('absolutePosition walks the parent chain; sectionAt finds the tightest box', () => {

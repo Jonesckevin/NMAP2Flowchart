@@ -93,6 +93,10 @@ const LINE_DIRECTIVE = /^(layer|risk|grouping)\s*:/i;
 
 const DIRECTIONS = new Set<string>(FLOW_DIRECTIONS);
 const SHAPE_OPENERS = '[({>';
+/** A bare `/24` – the value of a `grouping:` line written on the line below it. */
+const BARE_PREFIX = /^\/?\s*\d{1,3}$/;
+/** A `grouping:` directive still waiting for its value. */
+const OPEN_GROUPING = /^grouping\s*:\s*$/i;
 
 /** Reading a quoted value: `"…"` with `\"` and `\\` escapes. */
 function readQuoted(text: string, start: number): { value: string; end: number } | null {
@@ -407,6 +411,23 @@ function parseRisk(text: string): CodeRiskLevel[] | null | { error: string } {
 }
 
 /**
+ * The prefix in a `grouping:` line. Written `/24` by the exporter, but a hand edit
+ * also arrives as `"/24"`, `/24 # servers` or `/24 (10.0.0.0/24)` – a trailing note
+ * is not part of the prefix, unlike a risk level's `#rrggbb` colour, which is why
+ * this reader is local to the directive.
+ */
+function readPrefix(text: string): number | null {
+  let value = text.trim();
+  if (value.startsWith('"')) value = readQuoted(value, 0)?.value.trim() ?? value.slice(1);
+  const note = /\s#/.exec(value);
+  if (note) value = value.slice(0, note.index).trim();
+  const match = /^\/?\s*(\d{1,3})\b/.exec(value);
+  if (!match) return null;
+  const prefix = Number(match[1]);
+  return prefix >= 8 && prefix <= 128 ? prefix : null;
+}
+
+/**
  * Parse a code block. Errors name the line so the panel can put the caret on it.
  */
 export function parseCode(text: string): CodeParseResult {
@@ -433,6 +454,13 @@ export function parseCode(text: string): CodeParseResult {
         };
       }
       lines[lines.length - 1].text += ` ${trimmed}`;
+      continue;
+    }
+    // A prefix written under its own `grouping:` – the shape a copy/paste out of a
+    // wrapped example makes – is the same statement, not a node called “/24”.
+    const open = lines[lines.length - 1];
+    if (open && BARE_PREFIX.test(trimmed) && OPEN_GROUPING.test(open.text.trim())) {
+      open.text = `${open.text.trim()} ${trimmed}`;
       continue;
     }
     lines.push({ text: raw, line: index + 1 });
@@ -483,15 +511,20 @@ export function parseCode(text: string): CodeParseResult {
     const groupingMatch = /^grouping\s*:(.*)$/i.exec(line);
     if (groupingMatch) {
       const value = groupingMatch[1].trim();
-      if (!value || /^auto$/i.test(value)) {
+      const bare = value.replace(/^"(.*)"$/, '$1').trim();
+      if (!bare || /^auto$/i.test(bare)) {
         // `auto` is "let the importer decide", which is not the same as saying
         // nothing: it clears a prefix the diagram had.
         model.grouping = null;
         continue;
       }
-      const prefix = Number(value.replace(/^\//, ''));
-      if (!Number.isInteger(prefix) || prefix < 8 || prefix > 128) {
-        return { ok: false, error: `Line ${lineNo}: grouping expects a prefix such as /24.`, line: lineNo };
+      const prefix = readPrefix(value);
+      if (prefix === null) {
+        return {
+          ok: false,
+          error: `Line ${lineNo}: grouping expects a prefix such as /24 or auto – “${value}” has none.`,
+          line: lineNo,
+        };
       }
       model.grouping = prefix <= 32 ? { ipv4: prefix } : { ipv6: prefix };
       continue;

@@ -1,5 +1,6 @@
 import { detectIcon } from '../icons/detect';
 import { absolutePosition, measureSection, nodeSize } from '../doc/measure';
+import { clampAlpha, isFillColor } from '../doc/paint';
 import { emptyHost } from '../doc/operations';
 import { RISK_COLORS, type RiskLevel, type RiskPolicy } from '../doc/risk';
 import type { DiagramDoc, DiagramEdge, DiagramNode, Layer } from '../doc/types';
@@ -79,6 +80,33 @@ function accentOf(attrs: CodeAttrs): string | undefined {
   return attrs.accent && HEX.test(attrs.accent) ? attrs.accent : undefined;
 }
 
+/** `header: 26` – a node title size, in px. */
+function headerOf(attrs: CodeAttrs): number | undefined {
+  if (!attrs.header) return undefined;
+  const size = Number(attrs.header);
+  return Number.isFinite(size) ? size : undefined;
+}
+
+/** `fill: "#4b9fff"` – a background colour the document carries. */
+function fillOf(attrs: CodeAttrs): string | undefined {
+  const value = (attrs.fill ?? '').trim();
+  return isFillColor(value) ? value : undefined;
+}
+
+/**
+ * `fill-alpha: 0.6` – how far a colour is faded. A percentage (`60%`) is accepted
+ * too, because the panel speaks in both; anything outside the slider's range is
+ * clamped rather than rejected, and a solid colour stores nothing.
+ */
+function alphaOf(attrs: CodeAttrs, key: string): number | undefined {
+  const raw = (attrs[key] ?? '').trim();
+  if (!raw) return undefined;
+  const percent = raw.endsWith('%');
+  const value = Number(percent ? raw.slice(0, -1) : raw);
+  if (!Number.isFinite(value)) return undefined;
+  return clampAlpha(percent || value > 1 ? value / 100 : value);
+}
+
 function sizeOf(placed: PlacedItem, item: CodeItem): { w: number; h: number } | undefined {
   if (item.kind === 'section' || item.kind === 'note') return { w: Math.round(placed.w), h: Math.round(placed.h) };
   return undefined;
@@ -105,10 +133,21 @@ function buildNode(
   if (attrs.icon) common.icon = attrs.icon;
   const accent = accentOf(attrs);
   if (accent) common.accent = accent;
+  // An alpha only means something next to the colour it fades.
+  const accentAlpha = alphaOf(attrs, 'accent-alpha');
+  if (accent && accentAlpha !== undefined) common.accentAlpha = accentAlpha;
   if (attrs.notes) common.notes = attrs.notes;
   if (attrs.z) {
     const z = Number(attrs.z);
     if (Number.isFinite(z)) common.z = z;
+  }
+  const header = headerOf(attrs);
+  if (header !== undefined) common.headerSize = header;
+  const fill = fillOf(attrs);
+  if (fill) {
+    common.fill = fill;
+    const fillAlpha = alphaOf(attrs, 'fill-alpha');
+    if (fillAlpha !== undefined) common.fillAlpha = fillAlpha;
   }
 
   if (item.kind === 'section') {

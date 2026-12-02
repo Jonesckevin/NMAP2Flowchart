@@ -1,5 +1,7 @@
 import { openPorts, type NmapHost, type NmapPort, type VulnRef } from '../model/types';
 import { looksLikeJson } from './formatSniff';
+import { SECTION_TITLE_MAX, SECTION_TITLE_MIN } from './measure';
+import { clampAlpha, isFillColor } from './paint';
 import { normalizeRiskPolicy, type RiskPolicy, type RiskScope } from './risk';
 import {
   EDGE_ARROWS,
@@ -263,10 +265,17 @@ function repairNodes(value: unknown, layers: Layer[]): { nodes: DiagramNode[]; d
       subtitle: text(raw.subtitle) || undefined,
       icon: text(raw.icon) || undefined,
       accent: HEX_COLOR.test(text(raw.accent)) ? text(raw.accent) : undefined,
+      accentAlpha: clampAlpha(raw.accentAlpha),
+      fill: isFillColor(text(raw.fill)) ? text(raw.fill) : undefined,
+      fillAlpha: clampAlpha(raw.fillAlpha),
       notes: typeof raw.notes === 'string' ? raw.notes : undefined,
       collapsed: raw.collapsed === true ? true : undefined,
       size: w && h ? { w, h } : undefined,
       manualSize: raw.manualSize === true ? true : undefined,
+      headerSize:
+        typeof raw.headerSize === 'number' && Number.isFinite(raw.headerSize)
+          ? Math.max(SECTION_TITLE_MIN, Math.min(SECTION_TITLE_MAX, Math.round(raw.headerSize)))
+          : undefined,
       z: typeof raw.z === 'number' && Number.isFinite(raw.z) ? raw.z : undefined,
       host: host ?? undefined,
       cidr: text(raw.cidr) || undefined,

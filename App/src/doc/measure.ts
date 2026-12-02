@@ -1,16 +1,99 @@
 import type { DiagramNode } from './types';
 import { HOP_H, HOP_W, HOST_H, HOST_W, NOTE_H, NOTE_W, ORIGIN_H, ORIGIN_W } from '../graph/layout';
 
-export const SECTION_PAD = 24;
-export const SECTION_HEADER = 44;
-export const SECTION_MIN_W = 300;
-export const SECTION_MIN_H = 150;
-export const COLLAPSED_H = 52;
+export const SECTION_PAD = 26;
+export const SECTION_HEADER = 48;
+/** The standard section title, and the range a header size may travel in. */
+export const SECTION_TITLE_SIZE = 13;
+export const SECTION_TITLE_MIN = 10;
+export const SECTION_TITLE_MAX = 48;
+export const SECTION_MIN_W = 324;
+export const SECTION_MIN_H = 164;
+export const COLLAPSED_H = 56;
 /** A note thinner than this cannot show its own title. */
 export const NOTE_MIN_W = 160;
 export const NOTE_MIN_H = 100;
 
 export type Size = { w: number; h: number };
+
+/** The title size each kind starts at, before `headerSize` has a say. */
+export const NODE_TITLE_SIZE: Record<DiagramNode['kind'], number> = {
+  host: 11.5,
+  section: SECTION_TITLE_SIZE,
+  note: 10.5,
+  hop: 10,
+  origin: 8.5,
+};
+
+/**
+ * From this title size a card has no room for its second line, chips or tags: the
+ * title becomes the card. A note is the exception – its body is the point, and the
+ * box is resizable – so a note keeps painting all of it.
+ */
+const COMPACT_AT: Record<DiagramNode['kind'], number> = {
+  host: 20,
+  hop: 14,
+  origin: 18,
+  note: Number.POSITIVE_INFINITY,
+  section: Number.POSITIVE_INFINITY,
+};
+
+/** A section's title size, clamped to something a header can actually show. */
+export function sectionTitleSize(node: Pick<DiagramNode, 'headerSize'>): number {
+  const size = node.headerSize;
+  if (typeof size !== 'number' || !Number.isFinite(size)) return SECTION_TITLE_SIZE;
+  return Math.max(SECTION_TITLE_MIN, Math.min(SECTION_TITLE_MAX, Math.round(size)));
+}
+
+/**
+ * The title size of any node. Every kind carries the same `headerSize`, so a wall
+ * map can be made readable one card at a time; a section is the only kind whose
+ * box grows with it (see `sectionHeaderHeight`).
+ */
+export function nodeTitleSize(node: Pick<DiagramNode, 'kind' | 'headerSize'>): number {
+  const size = node.headerSize;
+  if (typeof size !== 'number' || !Number.isFinite(size)) return NODE_TITLE_SIZE[node.kind];
+  return Math.max(SECTION_TITLE_MIN, Math.min(SECTION_TITLE_MAX, Math.round(size)));
+}
+
+/**
+ * How much of a card's detail the title leaves room for. A host card is 216 × 96:
+ * past the standard size the title takes the space the port chips, tags and the
+ * second line need, so those give way rather than being clipped. Canvas, XML and
+ * draw.io all read this, so a big card looks the same everywhere.
+ */
+export function titleDetail(node: Pick<DiagramNode, 'kind' | 'headerSize'>): 'full' | 'compact' {
+  return nodeTitleSize(node) >= COMPACT_AT[node.kind] ? 'compact' : 'full';
+}
+
+/**
+ * The selected icon a basic-design card can still show once its title has grown.
+ * `0` means there is no room left: the title is the card.
+ */
+export function basicSymbolSize(node: Pick<DiagramNode, 'kind' | 'headerSize'>, cardHeight = 108): number {
+  const room = cardHeight - 18 - nodeTitleSize(node) * 1.35 - 4;
+  // Below this the symbol is too small to name the device, so the title is the card.
+  if (room < 22) return 0;
+  return Math.min(40, Math.round(room));
+}
+
+/**
+ * How tall the header band of a section is. Children are placed below this band, so
+ * a frame with a big title keeps its cards out of the title's way.
+ */
+export function sectionHeaderHeight(node: Pick<DiagramNode, 'headerSize'>): number {
+  return Math.max(SECTION_HEADER, Math.round(sectionTitleSize(node) * 1.85 + 8));
+}
+
+/** The title's baseline inside the header band, so a taller band still looks centred. */
+export function sectionTitleBaseline(node: Pick<DiagramNode, 'headerSize'>): number {
+  return Math.round(sectionHeaderHeight(node) / 2 + (sectionTitleSize(node) - 2) / 2);
+}
+
+/** Where a header icon of `size` sits in the band, centred the same way. */
+export function sectionIconTop(node: Pick<DiagramNode, 'headerSize'>, size: number): number {
+  return Math.round(sectionHeaderHeight(node) / 2 - size / 2 - 1);
+}
 
 export function nodeSize(node: DiagramNode): Size {
   switch (node.kind) {
@@ -36,9 +119,10 @@ export function nodeSize(node: DiagramNode): Size {
 export function sectionMinSize(
   children: DiagramNode[],
   sizeOf: (node: DiagramNode) => Size = nodeSize,
+  header = SECTION_HEADER,
 ): Size {
   let right = SECTION_PAD;
-  let bottom = SECTION_HEADER + 12;
+  let bottom = header + 12;
   for (const child of children) {
     const size = sizeOf(child);
     right = Math.max(right, child.position.x + size.w + SECTION_PAD);
@@ -55,13 +139,14 @@ export function measureSection(
   children: DiagramNode[],
   sizeOf: (node: DiagramNode) => Size = nodeSize,
 ): Size {
+  const header = sectionHeaderHeight(section);
   if (section.collapsed) {
-    return { w: Math.max(section.size?.w ?? 0, SECTION_MIN_W), h: COLLAPSED_H };
+    return { w: Math.max(section.size?.w ?? 0, SECTION_MIN_W), h: Math.max(COLLAPSED_H, header) };
   }
   if (section.manualSize && section.size) {
-    return { w: Math.max(section.size.w, 160), h: Math.max(section.size.h, 96) };
+    return { w: Math.max(section.size.w, 160), h: Math.max(section.size.h, 96, header + 24) };
   }
-  const min = sectionMinSize(children, sizeOf);
+  const min = sectionMinSize(children, sizeOf, header);
   return {
     w: Math.max(section.size?.w ?? 0, min.w),
     h: Math.max(section.size?.h ?? 0, min.h),
@@ -120,7 +205,7 @@ const overlaps = (candidate: SlotBox, box: SlotBox): boolean =>
  * slow to paste into or merge into.
  */
 function createSlotFinder(section: DiagramNode, siblings: DiagramNode[], size: Size) {
-  const startY = SECTION_HEADER + SECTION_PAD;
+  const startY = sectionHeaderHeight(section) + SECTION_PAD;
   const frame = measureSection(section, siblings);
   const rightEdge = frame.w - SECTION_PAD;
 

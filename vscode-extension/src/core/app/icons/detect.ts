@@ -1,5 +1,6 @@
 import { DEVICE_KIND_ICONS, classifyHost, virtualPlatformOf } from '../model/device';
 import type { NmapHost, NmapOsMatch } from '../model/types';
+import { networkIcon3dId } from './networkVariants';
 
 /**
  * Which icon a card wears, from the evidence a scan carries.
@@ -144,7 +145,7 @@ function soleDesktopOs(host: NmapHost): string | undefined {
   return family === 'windows' || family === 'macos' ? family : undefined;
 }
 
-export function detectIcon(host: NmapHost | undefined): string {
+function detectFlatIcon(host: NmapHost | undefined): string {
   if (!host) return 'unknown';
 
   // 0. A NIC that only exists inside a hypervisor: the card is a guest, and that
@@ -213,5 +214,9 @@ export function detectIcon(host: NmapHost | undefined): string {
   if (open.has(22) || open.has(80) || open.has(443) || open.has(445)) return 'server';
 
   return 'desktop';
+}
+
+export function detectIcon(host: NmapHost | undefined): string {
+  return networkIcon3dId(detectFlatIcon(host));
 }
 

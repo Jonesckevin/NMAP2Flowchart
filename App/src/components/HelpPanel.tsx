@@ -55,6 +55,22 @@ const TIP_GROUPS: { title: string; tips: Tip[] }[] = [
         keys: 'Inspector → Section inside',
         what: 'Move a frame into another one, or back out to the free canvas. A frame is never offered the frames it already contains.',
       },
+      {
+        keys: 'Inspector → ℹ',
+        what: 'Every field keeps its explanation behind a small ℹ beside its label: hover for a second (or tab to it) and the note appears, so the panel stays short. Notes that describe the current state – risk levels, a discovery-only scan, the role the evidence supports – stay on the panel.',
+      },
+      {
+        keys: 'Inspector → Background',
+        what: 'Paints a node: seven presets or the rainbow chip for any colour. The text switches to an ink that reads on the fill, so a dark card keeps a legible address; a section frame is painted as a light wash so its cards still read. The accent still owns the edge. The canvas and picture exports show the fill when node borders and backgrounds are visible.',
+      },
+      {
+        keys: 'Inspector → Fade',
+        what: 'The slider under Background (and under Accent) fades the colour from solid down to 10 %. A faded card lets the grid – or a frame\'s wash – show through, which is how a group of cards reads as background. Below about 70 % the fill stops deciding the text colour, because a faded colour reads as the surface under it. draw.io cannot store an alpha, so there the colour is pre-blended toward the page and looks the same.',
+      },
+      {
+        keys: 'Inspector → Header size',
+        what: 'Make a title readable from across the room: 18, 26, 36 or 48 px, or the A− / A+ buttons beside the list for steps of 2 px. A section\'s header band grows with the title and its cards move down with it; on a card the port chips, tags and second line make room instead, so the card keeps its box. The SVG, PNG and PDF exports use the same size.',
+      },
       { keys: 'Select → Section', what: 'Move a host to another /24 frame, or back to the free canvas.' },
       {
         keys: 'Inspector → Scan data',
@@ -79,11 +95,11 @@ const TIP_GROUPS: { title: string; tips: Tip[] }[] = [
       },
       {
         keys: 'Inspector → Change icon',
-        what: 'Imports read the scan in the order nmap trusts: the device category nmap assigned (osclass), the service devicetype/ostype, CPE identifiers and NSE output, then the model or hostname, then the fingerprinted platform, the NIC vendor and the open ports. A router on OpenWrt stays a router. Change icon overrides it.',
+        what: 'Imports read the scan in the order nmap trusts: the device category nmap assigned (osclass), the service devicetype/ostype, CPE identifiers and NSE output, then the model or hostname, then the fingerprinted platform, the NIC vendor and the open ports. Detected network equipment defaults to a custom shaded 3D icon with drawn device faces; the icon picker keeps both 3D and flat network symbols. A router on OpenWrt stays a router, and Change icon overrides the detection.',
       },
       {
         keys: 'Inspector → Accent',
-        what: 'Give any card, note or frame its own colour: it becomes the border. Selecting a card turns the border green while it is selected, and a risk level colour always outranks the accent – then the accent shows as a stripe on the left edge instead.',
+        what: 'Give any card, note or frame its own colour: it becomes the border. Seven presets, or the rainbow chip for any colour at all. Selecting a card turns the border green while it is selected, and a risk level colour always outranks the accent – then the accent shows as a stripe on the left edge instead.',
       },
       {
         keys: 'Risk',
@@ -99,7 +115,7 @@ const TIP_GROUPS: { title: string; tips: Tip[] }[] = [
       },
       {
         keys: 'Drag a node by a connector',
-        what: 'Every card and section has a connector point on each of its four sides, shown while you hover or select it. Drag from one to any point of another node: the line leaves the side you started from and arrives at the side you dropped on. Sections have connectors too, so you can link subnets.',
+        what: 'Every card and section has a connector point on each of its four sides, shown while you hover or select it. The dots have a larger, invisible hit area to make them easier to grab. Drag from one to any point of another node: the line leaves the side you started from and arrives at the side you dropped on. With node borders hidden, the points move to the visible content edge. Sections have connectors too, so you can link subnets.',
       },
       {
         keys: 'Select a link',
@@ -244,8 +260,12 @@ const TIP_GROUPS: { title: string; tips: Tip[] }[] = [
         what: 'Switches the whole editor between the dark theme (default) and a light one whose diagram matches the white page the exports print. The icon shows the theme it switches to and the choice is remembered in this browser.',
       },
       {
+        keys: 'Node outline icon',
+        what: 'Hides or restores the borders and backgrounds of cards, notes, hops and the scan origin, leaving their icons and data visible directly on the canvas. Section frames keep their outline and wash, because the frame is what shows which cards belong together. SVG, PNG and PDF exports follow this view. The choice is remembered in this browser.',
+      },
+      {
         keys: 'Card / boxes icon',
-        what: 'Switches between the detailed cards – icons, port chips, role and risk tags – and a basic network diagram: plain boxes with the address, one line of detail and a thin frame, drawn the same way in the SVG, PNG and PDF exports. The data is untouched either way: the inspector, the inventory and the risk report still see every port. The choice is remembered in this browser, and ⋯ carries the same switch.',
+        what: 'Switches between the detailed cards – icons, port chips, role and risk tags – and a basic network map: every card keeps the exact selected icon artwork, enlarged above the address, with one line of detail and a thin frame, drawn the same way in the SVG, PNG and PDF exports. The icon does not change when you switch designs. With it on, the legend lists the selected icons used on the diagram. The data is untouched either way: the inspector, the inventory and the risk report still see every port. The choice is remembered in this browser, and ⋯ carries the same switch.',
       },
       {
         keys: 'Recoverable error',

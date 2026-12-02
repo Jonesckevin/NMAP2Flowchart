@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { NodeIcon } from '../icons/NodeIcon';
 import {
   EDGE_ARROWS,
@@ -24,9 +25,28 @@ import {
 import { discoveryOnly, openPorts, type NmapHost, type NmapMac, type NmapOsMatch, type NmapPort } from '../model/types';
 import { hexToRgba, portsByLevel, type RiskPolicy } from '../doc/risk';
 import { descendantNodeIds } from '../doc/operations';
+import { ALPHA_MAX, ALPHA_MIN, ALPHA_STEP, alphaOf, clampAlpha } from '../doc/paint';
+import {
+  NODE_TITLE_SIZE,
+  SECTION_TITLE_MAX,
+  SECTION_TITLE_MIN,
+  nodeTitleSize,
+} from '../doc/measure';
 import { DEVICE_ROLE_LABELS, classifyHost } from '../model/device';
 import { vulnColor } from '../model/vulns';
 import { IconPicker } from './IconPicker';
+
+/** Title sizes a frame can be given, from the standard header to a hall-readable one. */
+const SECTION_HEADER_SIZES = [
+  { size: 12, label: 'Standard – 12 px' },
+  { size: 18, label: 'Large – 18 px' },
+  { size: 26, label: 'Extra large – 26 px' },
+  { size: 36, label: 'Huge – 36 px' },
+  { size: 48, label: 'Giant – 48 px' },
+];
+
+/** How far A− and A+ move a title, so a size between the presets is one click away. */
+const HEADER_STEP = 2;
 
 const PATH_SAMPLES: Record<EdgePath, string> = {
   curve: 'M3 17 C 14 17, 26 3, 37 3',
@@ -61,6 +81,8 @@ type InspectorProps = {
   onStackNode: (id: string, mode: 'front' | 'forward' | 'backward' | 'back') => void;
   onArrangeSection: (id: string) => void;
   onAutoSizeSection: (id: string) => void;
+  /** A node title's font size, in px; `null` restores the standard size. */
+  onHeaderSize: (id: string, size: number | null) => void;
   /** Rebuild every generated subnet frame for a new grouping. */
   onRegroup: (grouping: { ipv4?: number; ipv6?: number } | undefined) => void;
   onClose: () => void;
@@ -357,6 +379,7 @@ function NodeDetails({
   onStackNode,
   onArrangeSection,
   onAutoSizeSection,
+  onHeaderSize,
   onRegroup,
   onClose,
 }: InspectorProps & { node: DiagramNode }) {
@@ -401,8 +424,7 @@ function NodeDetails({
         <Field label="Subtitle">
           <input
             className="input"
-            value={node.subtitle ?? ''}
-            placeholder={node.host?.hostnames[0] ?? 'Optional second line'}
+            value={node.subtitle ?? ''}            placeholder={node.host?.hostnames[0] ?? 'Optional second line'}
             onChange={(event) => onPatchNode(node.id, { subtitle: event.target.value })}
           />
         </Field>
@@ -423,6 +445,8 @@ function NodeDetails({
           </div>
         </Field>
 
+        <HeaderSizeField node={node} onChange={onHeaderSize} />
+
         <Field label="Layer">
           <select
             className="input"
@@ -440,7 +464,14 @@ function NodeDetails({
         </Field>
 
         {(node.kind === 'host' || node.kind === 'note' || node.kind === 'section') && (
-          <Field label={node.kind === 'section' ? 'Section inside' : 'Section'}>
+          <Field
+            label={node.kind === 'section' ? 'Section inside' : 'Section'}
+            hint={
+              node.kind === 'section'
+                ? 'A section can hold other sections: nest frames to build a bigger one, or drag a frame onto another on the canvas.'
+                : undefined
+            }
+          >
             <select
               className="input"
               value={node.parentId ?? ''}              aria-label="Section"
@@ -454,12 +485,6 @@ function NodeDetails({
                 </option>
               ))}
             </select>
-            {node.kind === 'section' && (
-              <p className="inspector__note">
-                A section can hold other sections: nest frames to build a bigger one, or drag a frame onto
-                another on the canvas.
-              </p>
-            )}
           </Field>
         )}
 
@@ -474,7 +499,10 @@ function NodeDetails({
                 onChange={(event) => onPatchNode(node.id, { address: event.target.value })}
               />
             </Field>
-            <Field label="Hop number (TTL)">
+            <Field
+              label="Hop number (TTL)"
+              hint="A traceroute hop only carries an address and a TTL – nmap reports no ports or OS for routers in the path, so this is all the scan can give. Link it up with Connect."
+            >
               <input
                 className="input"
                 aria-label="Hop number"
@@ -486,10 +514,6 @@ function NodeDetails({
                 }
               />
             </Field>
-            <p className="inspector__note">
-              A traceroute hop only carries an address and a TTL – nmap reports no ports or OS for
-              routers in the path, so this is all the scan can give. Link it up with Connect.
-            </p>
           </>
         )}
 
@@ -569,7 +593,10 @@ function NodeDetails({
           </>
         )}
 
-        <Field label="Stacking">
+        <Field
+          label="Stacking"
+          hint="Stacking stays inside the node's layer – the layer list above the canvas decides which layer sits on top."
+        >
           <div className="button-row">
             <button type="button" className="btn btn--tiny" title="Bring to front" onClick={() => onStackNode(node.id, 'front')}>
               Front
@@ -584,12 +611,12 @@ function NodeDetails({
               Back
             </button>
           </div>
-          <p className="inspector__note">
-            Stacking stays inside the node's layer – the layer list above the canvas decides which layer sits on top.
-          </p>
         </Field>
 
-        <Field label="Accent">
+        <Field
+          label="Accent"
+          hint="The accent colours the card edge. When a risk level applies, the edge keeps the risk colour and the accent becomes a stripe; selecting a card turns the edge green until you deselect."
+        >
           <div className="swatches">
             <button
               type="button"
@@ -597,7 +624,7 @@ function NodeDetails({
               title="No accent"
               aria-label="No accent"
               aria-pressed={!node.accent}
-              onClick={() => onPatchNode(node.id, { accent: undefined })}
+              onClick={() => onPatchNode(node.id, { accent: undefined, accentAlpha: undefined })}
             />
             {LAYER_COLORS.map((color, index) => (
               <button
@@ -611,11 +638,67 @@ function NodeDetails({
                 onClick={() => onPatchNode(node.id, { accent: color })}
               />
             ))}
+            <label className="swatch swatch--custom" title="Pick any accent colour">
+              <input
+                type="color"
+                aria-label="Custom accent colour"
+                value={node.accent ?? '#2fd6a5'}
+                onChange={(event) => onPatchNode(node.id, { accent: event.target.value })}
+              />
+            </label>
           </div>
-          <p className="inspector__note">
-            The accent colours the card edge. When a risk level applies, the edge keeps the risk colour
-            and the accent becomes a stripe; selecting a card turns the edge green until you deselect.
-          </p>
+          <FadeRow
+            label="Accent opacity"
+            alpha={node.accentAlpha}
+            disabled={!node.accent}
+            onChange={(alpha) => onPatchNode(node.id, { accentAlpha: alpha })}
+          />
+        </Field>
+
+        <Field
+          label="Background"
+          hint={
+            node.kind === 'section'
+              ? 'Paints the frame behind its cards, lightly enough that the cards and the grid still read.'
+              : 'Paints the card, and the text switches to a readable ink – dark on a pale colour, white on a dark one. The accent still owns the edge.'
+          }
+        >
+          <div className="swatches">
+            <button
+              type="button"
+              className={`swatch swatch--none${node.fill ? '' : ' is-active'}`}
+              title="The design's own background"
+              aria-label="Default background"
+              aria-pressed={!node.fill}
+              onClick={() => onPatchNode(node.id, { fill: undefined, fillAlpha: undefined })}
+            />
+            {LAYER_COLORS.map((color, index) => (
+              <button
+                key={color}
+                type="button"
+                className={`swatch${node.fill === color ? ' is-active' : ''}`}
+                style={{ background: color }}
+                title={`${ACCENT_NAMES[index] ?? 'Colour'} background`}
+                aria-label={`${ACCENT_NAMES[index] ?? color} background`}
+                aria-pressed={node.fill === color}
+                onClick={() => onPatchNode(node.id, { fill: color })}
+              />
+            ))}
+            <label className="swatch swatch--custom" title="Pick any background colour">
+              <input
+                type="color"
+                aria-label="Custom background colour"
+                value={node.fill ?? '#4b9fff'}
+                onChange={(event) => onPatchNode(node.id, { fill: event.target.value })}
+              />
+            </label>
+          </div>
+          <FadeRow
+            label="Background opacity"
+            alpha={node.fillAlpha}
+            disabled={!node.fill}
+            onChange={(alpha) => onPatchNode(node.id, { fillAlpha: alpha })}
+          />
         </Field>
 
         <Field label={node.kind === 'note' ? 'Note' : 'Notes'}>
@@ -893,7 +976,10 @@ function EdgeDetails({
             ))}
           </div>
         </Field>
-        <Field label="Line">
+        <Field
+          label="Line"
+          hint="Route links come from traceroute data and are rebuilt when a scan is imported – restyle or delete them freely."
+        >
           <div className="line-picker">
             {EDGE_LINES.map((line) => (
               <button
@@ -975,11 +1061,6 @@ function EdgeDetails({
             }
           />
         </Field>
-        {edge.kind === 'route' && (
-          <p className="inspector__note">
-            Route links come from traceroute data and are rebuilt when a scan is imported – restyle or delete them freely.
-          </p>
-        )}
         <div className="inspector__footer">
           <button type="button" className="btn btn--tiny btn--danger" onClick={() => onDeleteEdges(ids)}>
             {ids.length > 1 ? `Delete ${ids.length} connections` : 'Delete connection'}
@@ -990,11 +1071,233 @@ function EdgeDetails({
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <div className="field">
-      <span className="field__label">{label}</span>
+      <span className="field__label">
+        {label}
+        {hint ? <FieldHint text={hint} /> : null}
+      </span>
       {children}
     </div>
+  );
+}
+
+/**
+ * How far a chosen colour is faded. One row under its swatches: 100 % is the solid
+ * colour, lower lets the canvas (or the frame's cards) show through. `undefined` is
+ * stored for 100 %, so a solid colour never records an alpha of its own.
+ *
+ * The drag previews in local state and commits once, on release: committing every
+ * pixel of a slider drag would bury the rest of the undo history under one gesture.
+ */
+function FadeRow({
+  label,
+  alpha,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  alpha: number | undefined;
+  disabled: boolean;
+  onChange: (alpha: number | undefined) => void;
+}) {
+  const [dragging, setDragging] = useState<number | null>(null);
+  const percent = Math.round(alphaOf(dragging ?? alpha) * 100);
+  const finish = () => {
+    if (dragging === null) return;
+    setDragging(null);
+    onChange(clampAlpha(dragging));
+  };
+  return (
+    <div className={`alpha-row${disabled ? ' is-disabled' : ''}`}>
+      <span className="alpha-row__label">Fade</span>
+      <input
+        type="range"
+        min={ALPHA_MIN * 100}
+        max={ALPHA_MAX * 100}
+        step={ALPHA_STEP * 100}
+        value={percent}
+        disabled={disabled}
+        aria-label={label}
+        onChange={(event) => setDragging(Number(event.target.value) / 100)}
+        onPointerUp={finish}
+        onKeyUp={finish}
+        onBlur={finish}
+      />
+      <span className="alpha-row__value">{percent}%</span>
+    </div>
+  );
+}
+
+/** How long a hint waits before it appears, so scrolling the panel does not flash. */const HINT_DELAY = 1000;
+/** Must match `.field__tip`'s width in styles.css, which is used to place it. */
+const TIP_WIDTH = 248;
+
+type TipAnchor = { top: number; left: number; mode: 'left' | 'below' | 'above' };
+
+/**
+ * The ℹ beside a field's label. The explanation lives here instead of under the
+ * control, which is what keeps a long inspector readable; it waits a second on hover
+ * so moving the pointer down the panel does not spray bubbles, and it opens at once
+ * for a keyboard reader (focus). It renders in a portal with viewport coordinates:
+ * the inspector body scrolls, and a bubble positioned inside it would be clipped at
+ * the panel's edges. On a wide window it opens to the left of the panel, over the
+ * canvas, so it never covers the control it describes.
+ */
+function FieldHint({ text }: { text: string }) {
+  const [anchor, setAnchor] = useState<TipAnchor | null>(null);
+  const timer = useRef<number | null>(null);
+
+  const hide = useCallback(() => {
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current);
+      timer.current = null;
+    }
+    setAnchor(null);
+  }, []);
+
+  const place = useCallback((element: HTMLElement) => {
+    const rect = element.getBoundingClientRect();
+    const panel = element.closest('.inspector')?.getBoundingClientRect();
+    const width = Math.min(TIP_WIDTH, window.innerWidth - 16);
+    if (panel && panel.left > width + 32) {
+      setAnchor({ left: panel.left - width - 12, top: rect.top + rect.height / 2, mode: 'left' });
+      return;
+    }
+    // No room beside the panel (a narrow window or the phone drawer): open under the
+    // field, or above it near the bottom, and keep the whole bubble on screen.
+    const above = rect.bottom + 170 > window.innerHeight && rect.top > 170;
+    setAnchor({
+      left: Math.min(Math.max(8, rect.right - width), window.innerWidth - width - 8),
+      top: above ? rect.top - 8 : rect.bottom + 8,
+      mode: above ? 'above' : 'below',
+    });
+  }, []);
+
+  const schedule = useCallback(
+    (element: HTMLElement) => {
+      if (timer.current !== null) window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => {
+        timer.current = null;
+        place(element);
+      }, HINT_DELAY);
+    },
+    [place],
+  );
+
+  // A bubble pinned to the viewport must not outlive the panel scrolling under it.
+  useEffect(() => {
+    if (!anchor) return undefined;
+    window.addEventListener('scroll', hide, true);
+    window.addEventListener('resize', hide);
+    return () => {
+      window.removeEventListener('scroll', hide, true);
+      window.removeEventListener('resize', hide);
+    };
+  }, [anchor, hide]);
+
+  useEffect(() => hide, [hide]);
+
+  return (
+    <>
+      <span
+        className={`field__hint${anchor ? ' is-open' : ''}`}
+        role="note"
+        tabIndex={0}
+        aria-label={text}
+        title=""
+        onPointerEnter={(event) => schedule(event.currentTarget)}
+        onPointerLeave={hide}
+        onFocus={(event) => {
+          hide();
+          place(event.currentTarget);
+        }}
+        onBlur={hide}
+      >
+        i
+      </span>
+      {anchor
+        ? createPortal(
+            <span
+              className={`field__tip is-${anchor.mode}`}
+              role="tooltip"
+              style={{ top: anchor.top, left: anchor.left }}
+            >
+              {text}
+            </span>,
+            document.body,
+          )
+        : null}
+    </>
+  );
+}
+
+/**
+ * The title size of the selected node. Every kind carries it: a section also grows
+ * its header band (and moves its cards down), a card draws its title bigger and lets
+ * the detail give way – which is how one card on a wall map gets read from across a
+ * room. A− / A+ step it 2 px so a size between the presets is one click away.
+ */
+function HeaderSizeField({
+  node,
+  onChange,
+}: {
+  node: DiagramNode;
+  onChange: (id: string, size: number | null) => void;
+}) {
+  const size = nodeTitleSize(node);
+  const standard = Math.round(NODE_TITLE_SIZE[node.kind]);
+  const custom = node.headerSize !== undefined && node.headerSize !== standard;
+  return (
+    <Field
+      label="Header size"
+      hint={
+        node.kind === 'section'
+          ? "The title grows with the frame's header band, so a big section stays readable from across a room. The cards inside move down with it – nothing else on the canvas does."
+          : 'A bigger title is readable from further away. On a card the port chips, tags and second line make room for it; a title wider than the card is shortened with an ellipsis.'
+      }
+    >
+      <div className="header-size">
+        <button
+          type="button"
+          className="btn btn--tiny header-size__step"
+          aria-label="Decrease section title size"
+          title={`Smaller title (${size - HEADER_STEP} px)`}
+          disabled={size <= SECTION_TITLE_MIN}
+          onClick={() => onChange(node.id, size - HEADER_STEP)}
+        >
+          A−
+        </button>
+        <select
+          className="input"
+          aria-label="Header size"
+          value={custom ? String(node.headerSize) : 'standard'}
+          onChange={(event) =>
+            onChange(node.id, event.target.value === 'standard' ? null : Number(event.target.value))
+          }
+        >
+          <option value="standard">Standard – {standard} px</option>
+          {SECTION_HEADER_SIZES.filter((preset) => preset.size !== standard).map((preset) => (
+            <option key={preset.size} value={preset.size}>
+              {preset.label}
+            </option>
+          ))}
+          {custom && !SECTION_HEADER_SIZES.some((preset) => preset.size === node.headerSize) ? (
+            <option value={node.headerSize}>{node.headerSize} px</option>
+          ) : null}
+        </select>
+        <button
+          type="button"
+          className="btn btn--tiny header-size__step"
+          aria-label="Increase section title size"
+          title={`Larger title (${size + HEADER_STEP} px)`}
+          disabled={size >= SECTION_TITLE_MAX}
+          onClick={() => onChange(node.id, size + HEADER_STEP)}
+        >
+          A+
+        </button>
+      </div>
+    </Field>
   );
 }

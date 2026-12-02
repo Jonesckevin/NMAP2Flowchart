@@ -14,12 +14,13 @@ import {
   edgePath,
   edgeSides,
   type DiagramDoc,
+  type DiagramDesign,
   type DiagramEdge,
   type DiagramNode,
   type EdgeKind,
 } from '../doc/types';
 import { HOP_H, HOP_W, HOST_H, HOST_W, ORIGIN_H, ORIGIN_W } from './layout';
-import { NOTE_MIN_H, NOTE_MIN_W, nodeSize, sectionMinSize } from '../doc/measure';
+import { NOTE_MIN_H, NOTE_MIN_W, nodeSize, sectionHeaderHeight, sectionMinSize } from '../doc/measure';
 import { buildScene } from './scene';
 
 export type AppNodeData = {
@@ -35,6 +36,8 @@ export type AppNodeData = {
   childCount?: number;
   dimmed?: boolean;
   editing?: boolean;
+  hideNodeChrome?: boolean;
+  design?: DiagramDesign;
   dropTarget?: boolean;
   minW?: number;
   minH?: number;
@@ -56,6 +59,8 @@ export type BuildOptions = {
   /** The compiled canvas filter; an invalid pattern is handled by the caller. */
   filter: CompiledFilter;
   onlyMatches?: boolean;
+  hideNodeChrome?: boolean;
+  design?: DiagramDesign;
   riskPolicy: RiskPolicy;
   editingNoteId?: string | null;
   dropSectionId?: string | null;
@@ -93,6 +98,8 @@ export function buildRfGraph(
     selectedEdgeIds,
     filter,
     onlyMatches,
+    hideNodeChrome = false,
+    design = 'detailed',
     riskPolicy,
     editingNoteId,
     dropSectionId,
@@ -135,7 +142,7 @@ export function buildRfGraph(
     if (node.parentId && !pushed.has(node.parentId)) continue;
 
     if (node.kind === 'section') {
-      const min = sectionMinSize(item.children, sizeOf);
+      const min = sectionMinSize(item.children, sizeOf, sectionHeaderHeight(node));
       nodes.push({
         id: node.id,
         type: 'section',
@@ -145,6 +152,8 @@ export function buildRfGraph(
         style: { width: item.box.w, height: item.box.h },
         data: {
           node,
+          hideNodeChrome,
+          design,
           childCount: item.childCount,
           dimmed,
           dropTarget: dropSectionId === node.id,
@@ -168,6 +177,8 @@ export function buildRfGraph(
       selected: selectedNodes.has(node.id),
       data: {
         node,
+        hideNodeChrome,
+        design,
         host: node.host,
         risk: item.risk,
         role: item.role,
