@@ -22,12 +22,15 @@ The picture follows your editor's colour theme, and the ☀/☾ title-bar button
 - **Syntax highlighting** – directives, attribute names, strings, numbers, connection arrows, edge
   labels and colours.
 - **Live preview** – 250 ms after you stop typing, following whichever diagram is active.
+- **Fit or 100%** – a wide diagram is scaled to the panel; switch to `100%` to read it at its own
+  size and scroll. Connections never run off the picture.
 - **Light or dark** – `auto` follows the editor, or force either palette.
 - **Errors with a line number**, and the last diagram that parsed stays on screen (dimmed) while you
   fix a typo.
 - **Multi-line cards** – an indented `key: value` line continues the statement above it.
 - **Snippets** – `header`, `host`, `section`, `note`, `edge`, `route`, `risk`.
-- **Export SVG** – the same picture in the light palette, ready for a wiki, a ticket or a print.
+- **Export SVG, PNG or JSON** – one **Export…** button on the title bar: vector for a wiki or print,
+  a 3× PNG of the picture you are looking at, or the web app's design file.
 
 ## From a scan to a diagram
 
@@ -67,6 +70,16 @@ web["Web servers"] kind: host
 `#` or `%%` starts a comment. Open [samples/lab.n2f](./samples/lab.n2f) for a complete example, or
 import [samples/scan.xml](./samples/scan.xml) to get one generated from a scan.
 
+## Taking the diagram somewhere
+
+**Export…** on the title bar offers three files:
+
+- **SVG** – the vector picture in the light palette, for a wiki, a ticket or a print.
+- **PNG** – a 3× raster of the picture on screen, in the preview's own palette.
+- **Design file (JSON)** – `<name>.nmap2flowchart.json`, the web app's own format. Upload it with
+  **Import / Open** in [NMAP2Flowchart](https://github.com/Jonesckevin/NMAP2Flowchart) and the code
+  arrives as a layer, with its sections, risk colours and connections intact.
+
 ## Commands and settings
 
 | | |
@@ -74,7 +87,10 @@ import [samples/scan.xml](./samples/scan.xml) to get one generated from a scan.
 | **NMAP2Flowchart: Open Flowchart Preview** | the editor-title button; opens beside the editor |
 | **NMAP2Flowchart: Import Nmap Scan (XML)…** | the ☁ title-bar button; `nmap -oX` output in, an editable `.n2f` document out |
 | **NMAP2Flowchart: Toggle Dark Preview** | the ☀/☾ title-bar button; flips the palette and remembers it |
-| **NMAP2Flowchart: Export Diagram as SVG…** | save the picture as an SVG file (always the light palette) |
+| **NMAP2Flowchart: Export Diagram…** | the export button: SVG, PNG (3×) or a design file |
+| **NMAP2Flowchart: Export Diagram as SVG** | vector, always the light palette – wikis, print |
+| **NMAP2Flowchart: Export Diagram as PNG (3×)** | raster in the preview's palette, for a slide or a ticket |
+| **NMAP2Flowchart: Export Design File (JSON)** | the web app's `.nmap2flowchart.json`, holding this diagram's layer |
 | `n2f.preview.autoOpen` | open the preview whenever a diagram becomes the active editor (default off) |
 | `n2f.preview.theme` | `auto` (follow the editor), `light` or `dark`; the toggle writes this |
 
@@ -86,9 +102,9 @@ Search **NMAP2Flowchart** in the Extensions view, or:
 code --install-extension jonesckevin.nmap2flowchart
 ```
 
-A `.vsix` needs no Marketplace account: every push to the default branch attaches one to the
-[`vscode-latest` release](https://github.com/Jonesckevin/NMAP2Flowchart/releases/tag/vscode-latest).
-Download `nmap2flowchart.vsix` from there, then
+### Install with file
+
+Download from https://github.com/Jonesckevin/NMAP2Flowchart
 
 ```powershell
 code --install-extension nmap2flowchart.vsix
@@ -112,20 +128,5 @@ generated – edit `App/src` and run `npm run sync`; `sync:check` fails when the
 The extension compiles the same parser, layout and SVG writer as the
 [NMAP2Flowchart web app](https://github.com/Jonesckevin/NMAP2Flowchart), so the preview always matches
 what the app exports.
-
-## Releasing
-
-[`.github/workflows/vscode-extension.yml`](../.github/workflows/vscode-extension.yml) verifies, packages
-and republishes `nmap2flowchart.vsix` (+ `.sha256`) on the rolling `vscode-latest` release on every push
-to the default branch – nothing else to run. For a versioned release, bump `version` here, commit, then
-tag:
-
-```powershell
-git tag vscode-v0.1.1
-git push origin vscode-v0.1.1
-```
-
-The tag must match `package.json`, or the workflow refuses it. Publishing to the Visual Studio
-Marketplace is opt-in (`PUBLISH_MARKETPLACE` repository variable, Trusted Publishing – no token).
 
 Licence: [MIT](./LICENSE).

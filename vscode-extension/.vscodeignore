@@ -12,3 +12,8 @@ esbuild.mjs
 media/screenshot-*.png
 PUBLISHING.md
 RELEASE.ps1
+# Only the two samples the README names ship; a scan saved here while testing - real
+# addresses, hostnames and MACs - stays on your machine.
+samples/*
+!samples/lab.n2f
+!samples/scan.xml
